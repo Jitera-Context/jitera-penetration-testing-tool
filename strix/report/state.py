@@ -92,6 +92,7 @@ UPDATABLE_REPORT_FIELDS = frozenset(
         "cve",
         "cwe",
         "code_locations",
+        "screens",
         "http_exchange_ids",
         "fix_verification",
         "fix_pr_body",
@@ -358,6 +359,7 @@ class ReportState:
         fix_verification: str | None = None,
         fix_pr_body: str | None = None,
         finding_class: str | None = None,
+        screens: list[dict[str, Any]] | None = None,
         dependency_metadata: dict[str, str] | None = None,
         agent_id: str | None = None,
         agent_name: str | None = None,
@@ -413,6 +415,8 @@ class ReportState:
             report["cwe"] = cwe.strip()
         if code_locations:
             report["code_locations"] = code_locations
+        if screens:
+            report["screens"] = screens
         if http_exchange_ids:
             report["http_exchange_ids"] = http_exchange_ids
         if fix_verification:

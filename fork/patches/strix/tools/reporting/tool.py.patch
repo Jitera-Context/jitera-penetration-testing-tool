@@ -1,0 +1,112 @@
+Title: create/update_vulnerability_report take the screens a finding shows on
+Why: Jitera's report PDF lists a finding's screens (page, its name, what it has to do with the finding) beside its endpoints; the agent is the only one that knows them
+Upstream-PR: none
+
+diff --git a/strix/tools/reporting/tool.py b/strix/tools/reporting/tool.py
+index 80cc048f4d3afb536fbc879477df5aba25f2f698..73b2a50b0ac1f54468c388360350de3cacd6523a 100644
+--- a/strix/tools/reporting/tool.py
++++ b/strix/tools/reporting/tool.py
+@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
+ 
+ from agents import RunContextWrapper, function_tool
+ 
++from strix.jitera.report_screens import normalize_screens, validate_screens  # Jitera fork
+ from strix.tools.nullish import clean_optional
+ from strix.tools.proxy.tools import existing_request_ids
+ 
+@@ -453,6 +454,14 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
+             "'file' and an integer 'start_line'"
+         )
+ 
++    raw_screens = fields.get("screens")
++    screens = normalize_screens(raw_screens)
++    if screens:
++        errors.extend(validate_screens(screens))
++        changes["screens"] = screens
++    elif raw_screens:
++        errors.append("screens were dropped as unusable - every screen needs a 'url' or a 'title'")
++
+     cve, cwe, identifier_errors = _validate_identifiers(
+         clean_optional(fields.get("cve")), clean_optional(fields.get("cwe"))
+     )
+@@ -803,6 +812,7 @@ async def _do_create(
+     confidence_rationale: str | None = None,
+     fix_verification: str | None = None,
+     fix_pr_body: str | None = None,
++    screens: list[dict[str, Any]] | None = None,
+     agent_id: str | None = None,
+     agent_name: str | None = None,
+ ) -> dict[str, Any]:
+@@ -843,6 +853,9 @@ async def _do_create(
+     if parsed_locations:
+         errors.extend(_validate_code_locations(parsed_locations))
+     errors.extend(_validate_fix_verification(parsed_locations, fix_verification))
++    parsed_screens = normalize_screens(screens)
++    if parsed_screens:
++        errors.extend(validate_screens(parsed_screens))
+     cve, cwe, identifier_errors = _validate_identifiers(cve, cwe)
+     errors.extend(identifier_errors)
+     normalized_http_exchange_ids, http_exchange_errors = _normalize_http_exchange_ids(
+@@ -908,6 +921,7 @@ async def _do_create(
+             "cve": cve,
+             "cwe": cwe,
+             "code_locations": parsed_locations,
++            "screens": parsed_screens,
+             "fix_verification": fix_verification,
+             "fix_pr_body": fix_pr_body,
+             "http_exchange_ids": normalized_http_exchange_ids,
+@@ -1001,6 +1015,7 @@ async def create_vulnerability_report(
+     cve: str | None = None,
+     cwe: str | None = None,
+     code_locations: list[dict[str, Any]] | None = None,
++    screens: list[dict[str, Any]] | None = None,
+     http_exchange_ids: list[str] | None = None,
+     confidence_rationale: str | None = None,
+     fix_verification: str | None = None,
+@@ -1297,6 +1312,14 @@ async def create_vulnerability_report(
+         cve: ``CVE-YYYY-NNNNN`` if certain, else omit.
+         cwe: ``CWE-NNN`` (most specific child) if certain, else omit.
+         code_locations: White-box findings — list of location objects.
++        screens: The target's pages, as a person opens them in a browser,
++            that the finding shows on or is reached from: the page whose
++            control is only hidden, the page where an injected script runs,
++            "All screens" for a header every page lacks. Each is an object:
++            ``url`` (the page's address or its path), ``title`` (its name as
++            it shows, e.g. "Members"), ``label`` (what the page has to do
++            with the finding, e.g. "UI-only control"). Omit for a finding
++            no page shows.
+         http_exchange_ids: Proxy request IDs that prove this finding.
+             Copy these IDs from ``list_requests`` or ``view_request``.
+             For a finding validated over HTTP, capture and inspect the
+@@ -1454,6 +1477,7 @@ async def create_vulnerability_report(
+         http_exchange_ids=http_exchange_ids,
+         fix_verification=fix_verification,
+         fix_pr_body=fix_pr_body,
++        screens=screens,
+         agent_id=agent_id,
+         agent_name=agent_name,
+     )
+@@ -1490,6 +1514,7 @@ async def update_vulnerability_report(
+     fix_verification: str | None = None,
+     fix_pr_body: str | None = None,
+     contextual_cvss_reasoning: str | None = None,
++    screens: list[dict[str, Any]] | None = None,
+ ) -> str:
+     """Revise a vulnerability report that is already filed, keeping its id.
+ 
+@@ -1559,6 +1584,7 @@ async def update_vulnerability_report(
+         cve: Replacement CVE id.
+         cwe: Replacement CWE id.
+         code_locations: Replacement code locations.
++        screens: Replacement screens (replaces the whole list).
+         http_exchange_ids: Replacement proxy request ids. Pass an empty
+             list to remove all linked exchanges.
+         fix_verification: Verification statement for an applyable fix.
+@@ -1609,6 +1635,7 @@ async def update_vulnerability_report(
+         "fix_verification": fix_verification,
+         "fix_pr_body": fix_pr_body,
+         "contextual_cvss_reasoning": contextual_cvss_reasoning,
++        "screens": screens,
+     }
+     if http_exchange_warning and all(value is None for value in fields.values()):
+         return json.dumps(
