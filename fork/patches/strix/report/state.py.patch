@@ -3,31 +3,39 @@ Why: the screens the reporting tool accepts land in vulnerabilities.json, where 
 Upstream-PR: none
 
 diff --git a/strix/report/state.py b/strix/report/state.py
-index 104e4af4c5b5e17f1dabfd4419974606491a562e..14f2871218131c47309be04f5b943426ef777aaf 100644
+index 104e4af4c5b5e17f1dabfd4419974606491a562e..9d278b21becf2915e4ec9d7a299d049e75d13284 100644
 --- a/strix/report/state.py
 +++ b/strix/report/state.py
-@@ -92,6 +92,7 @@ UPDATABLE_REPORT_FIELDS = frozenset(
+@@ -92,6 +92,9 @@ UPDATABLE_REPORT_FIELDS = frozenset(
          "cve",
          "cwe",
          "code_locations",
 +        "screens",
++        "asvs",
++        "wstg",
          "http_exchange_ids",
          "fix_verification",
          "fix_pr_body",
-@@ -358,6 +359,7 @@ class ReportState:
+@@ -358,6 +361,9 @@ class ReportState:
          fix_verification: str | None = None,
          fix_pr_body: str | None = None,
          finding_class: str | None = None,
 +        screens: list[dict[str, Any]] | None = None,
++        asvs: list[str] | None = None,
++        wstg: list[str] | None = None,
          dependency_metadata: dict[str, str] | None = None,
          agent_id: str | None = None,
          agent_name: str | None = None,
-@@ -413,6 +415,8 @@ class ReportState:
+@@ -413,6 +419,12 @@ class ReportState:
              report["cwe"] = cwe.strip()
          if code_locations:
              report["code_locations"] = code_locations
 +        if screens:
 +            report["screens"] = screens
++        if asvs:
++            report["asvs"] = asvs
++        if wstg:
++            report["wstg"] = wstg
          if http_exchange_ids:
              report["http_exchange_ids"] = http_exchange_ids
          if fix_verification:

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from agents import RunContextWrapper, function_tool
 
 from strix.jitera.report_screens import normalize_screens, validate_screens  # Jitera fork
+from strix.jitera.report_standards import normalize_standards  # Jitera fork
 from strix.tools.nullish import clean_optional
 from strix.tools.proxy.tools import existing_request_ids
 
@@ -462,6 +463,14 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
     elif raw_screens:
         errors.append("screens were dropped as unusable - every screen needs a 'url' or a 'title'")
 
+    raw_asvs, raw_wstg = fields.get("asvs"), fields.get("wstg")
+    asvs, wstg, standard_errors = normalize_standards(raw_asvs, raw_wstg)
+    errors.extend(standard_errors)
+    if raw_asvs is not None:
+        changes["asvs"] = asvs
+    if raw_wstg is not None:
+        changes["wstg"] = wstg
+
     cve, cwe, identifier_errors = _validate_identifiers(
         clean_optional(fields.get("cve")), clean_optional(fields.get("cwe"))
     )
@@ -813,6 +822,8 @@ async def _do_create(
     fix_verification: str | None = None,
     fix_pr_body: str | None = None,
     screens: list[dict[str, Any]] | None = None,
+    asvs: list[str] | None = None,
+    wstg: list[str] | None = None,
     agent_id: str | None = None,
     agent_name: str | None = None,
 ) -> dict[str, Any]:
@@ -856,6 +867,8 @@ async def _do_create(
     parsed_screens = normalize_screens(screens)
     if parsed_screens:
         errors.extend(validate_screens(parsed_screens))
+    parsed_asvs, parsed_wstg, standard_errors = normalize_standards(asvs, wstg)
+    errors.extend(standard_errors)
     cve, cwe, identifier_errors = _validate_identifiers(cve, cwe)
     errors.extend(identifier_errors)
     normalized_http_exchange_ids, http_exchange_errors = _normalize_http_exchange_ids(
@@ -922,6 +935,8 @@ async def _do_create(
             "cwe": cwe,
             "code_locations": parsed_locations,
             "screens": parsed_screens,
+            "asvs": parsed_asvs,
+            "wstg": parsed_wstg,
             "fix_verification": fix_verification,
             "fix_pr_body": fix_pr_body,
             "http_exchange_ids": normalized_http_exchange_ids,
@@ -1016,6 +1031,8 @@ async def create_vulnerability_report(
     cwe: str | None = None,
     code_locations: list[dict[str, Any]] | None = None,
     screens: list[dict[str, Any]] | None = None,
+    asvs: list[str] | None = None,
+    wstg: list[str] | None = None,
     http_exchange_ids: list[str] | None = None,
     confidence_rationale: str | None = None,
     fix_verification: str | None = None,
@@ -1320,6 +1337,14 @@ async def create_vulnerability_report(
             it shows, e.g. "Members"), ``label`` (what the page has to do
             with the finding, e.g. "UI-only control"). Omit for a finding
             no page shows.
+        asvs: The OWASP ASVS 4.0.3 requirements the finding fails, by
+            number (e.g. ``["4.1.3"]`` for least privilege, ``["12.6.1"]``
+            for server-side request forgery). Name only a requirement you
+            are sure of, most specific first; omit when unsure. An id the
+            standard does not define is refused.
+        wstg: The OWASP WSTG 4.2 tests that found the finding, by id
+            (e.g. ``["WSTG-ATHZ-04"]`` for an insecure direct object
+            reference). Same rules as ``asvs``.
         http_exchange_ids: Proxy request IDs that prove this finding.
             Copy these IDs from ``list_requests`` or ``view_request``.
             For a finding validated over HTTP, capture and inspect the
@@ -1478,6 +1503,8 @@ async def create_vulnerability_report(
         fix_verification=fix_verification,
         fix_pr_body=fix_pr_body,
         screens=screens,
+        asvs=asvs,
+        wstg=wstg,
         agent_id=agent_id,
         agent_name=agent_name,
     )
@@ -1515,6 +1542,8 @@ async def update_vulnerability_report(
     fix_pr_body: str | None = None,
     contextual_cvss_reasoning: str | None = None,
     screens: list[dict[str, Any]] | None = None,
+    asvs: list[str] | None = None,
+    wstg: list[str] | None = None,
 ) -> str:
     """Revise a vulnerability report that is already filed, keeping its id.
 
@@ -1585,6 +1614,10 @@ async def update_vulnerability_report(
         cwe: Replacement CWE id.
         code_locations: Replacement code locations.
         screens: Replacement screens (replaces the whole list).
+        asvs: Replacement ASVS requirement numbers (replaces the whole
+            list; an empty list removes them).
+        wstg: Replacement WSTG test ids (replaces the whole list; an
+            empty list removes them).
         http_exchange_ids: Replacement proxy request ids. Pass an empty
             list to remove all linked exchanges.
         fix_verification: Verification statement for an applyable fix.
@@ -1636,6 +1669,8 @@ async def update_vulnerability_report(
         "fix_pr_body": fix_pr_body,
         "contextual_cvss_reasoning": contextual_cvss_reasoning,
         "screens": screens,
+        "asvs": asvs,
+        "wstg": wstg,
     }
     if http_exchange_warning and all(value is None for value in fields.values()):
         return json.dumps(
