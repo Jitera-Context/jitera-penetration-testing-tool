@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from agents import RunContextWrapper, function_tool
 
 from strix.jitera.report_screens import normalize_screens, validate_screens  # Jitera fork
-from strix.jitera.report_standards import normalize_standards  # Jitera fork
+from strix.jitera.report_standards import normalize_standards, normalize_top10  # Jitera fork
 from strix.tools.nullish import clean_optional
 from strix.tools.proxy.tools import existing_request_ids
 
@@ -471,6 +471,14 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
     if raw_wstg is not None:
         changes["wstg"] = wstg
 
+    raw_api, raw_llm = fields.get("owasp_api"), fields.get("owasp_llm")
+    owasp_api, owasp_llm, top10_errors = normalize_top10(raw_api, raw_llm)
+    errors.extend(top10_errors)
+    if raw_api is not None:
+        changes["owasp_api"] = owasp_api
+    if raw_llm is not None:
+        changes["owasp_llm"] = owasp_llm
+
     cve, cwe, identifier_errors = _validate_identifiers(
         clean_optional(fields.get("cve")), clean_optional(fields.get("cwe"))
     )
@@ -824,6 +832,8 @@ async def _do_create(
     screens: list[dict[str, Any]] | None = None,
     asvs: list[str] | None = None,
     wstg: list[str] | None = None,
+    owasp_api: list[str] | None = None,
+    owasp_llm: list[str] | None = None,
     agent_id: str | None = None,
     agent_name: str | None = None,
 ) -> dict[str, Any]:
@@ -869,6 +879,8 @@ async def _do_create(
         errors.extend(validate_screens(parsed_screens))
     parsed_asvs, parsed_wstg, standard_errors = normalize_standards(asvs, wstg)
     errors.extend(standard_errors)
+    parsed_api, parsed_llm, top10_errors = normalize_top10(owasp_api, owasp_llm)
+    errors.extend(top10_errors)
     cve, cwe, identifier_errors = _validate_identifiers(cve, cwe)
     errors.extend(identifier_errors)
     normalized_http_exchange_ids, http_exchange_errors = _normalize_http_exchange_ids(
@@ -937,6 +949,8 @@ async def _do_create(
             "screens": parsed_screens,
             "asvs": parsed_asvs,
             "wstg": parsed_wstg,
+            "owasp_api": parsed_api,
+            "owasp_llm": parsed_llm,
             "fix_verification": fix_verification,
             "fix_pr_body": fix_pr_body,
             "http_exchange_ids": normalized_http_exchange_ids,
@@ -1033,6 +1047,8 @@ async def create_vulnerability_report(
     screens: list[dict[str, Any]] | None = None,
     asvs: list[str] | None = None,
     wstg: list[str] | None = None,
+    owasp_api: list[str] | None = None,
+    owasp_llm: list[str] | None = None,
     http_exchange_ids: list[str] | None = None,
     confidence_rationale: str | None = None,
     fix_verification: str | None = None,
@@ -1345,6 +1361,23 @@ async def create_vulnerability_report(
         wstg: The OWASP WSTG 4.2 tests that found the finding, by id
             (e.g. ``["WSTG-ATHZ-04"]`` for an insecure direct object
             reference). Same rules as ``asvs``.
+        owasp_api: For a finding in an API, the OWASP API Security Top 10:2023
+            risks it is, by id: API1 Broken Object Level Authorization, API2
+            Broken Authentication, API3 Broken Object Property Level
+            Authorization, API4 Unrestricted Resource Consumption, API5 Broken
+            Function Level Authorization, API6 Unrestricted Access to
+            Sensitive Business Flows, API7 Server Side Request Forgery, API8
+            Security Misconfiguration, API9 Improper Inventory Management,
+            API10 Unsafe Consumption of APIs (e.g. ``["API1:2023"]``). Same
+            rules as ``asvs``.
+        owasp_llm: For a finding in an AI feature (a chat, an agent, a model
+            the target calls), the OWASP Top 10 for LLM Applications 2025
+            risks it is, by id: LLM01 Prompt Injection, LLM02 Sensitive
+            Information Disclosure, LLM03 Supply Chain, LLM04 Data and Model
+            Poisoning, LLM05 Improper Output Handling, LLM06 Excessive Agency,
+            LLM07 System Prompt Leakage, LLM08 Vector and Embedding
+            Weaknesses, LLM09 Misinformation, LLM10 Unbounded Consumption
+            (e.g. ``["LLM01:2025"]``). Same rules as ``asvs``.
         http_exchange_ids: Proxy request IDs that prove this finding.
             Copy these IDs from ``list_requests`` or ``view_request``.
             For a finding validated over HTTP, capture and inspect the
@@ -1505,6 +1538,8 @@ async def create_vulnerability_report(
         screens=screens,
         asvs=asvs,
         wstg=wstg,
+        owasp_api=owasp_api,
+        owasp_llm=owasp_llm,
         agent_id=agent_id,
         agent_name=agent_name,
     )
@@ -1544,6 +1579,8 @@ async def update_vulnerability_report(
     screens: list[dict[str, Any]] | None = None,
     asvs: list[str] | None = None,
     wstg: list[str] | None = None,
+    owasp_api: list[str] | None = None,
+    owasp_llm: list[str] | None = None,
 ) -> str:
     """Revise a vulnerability report that is already filed, keeping its id.
 
@@ -1618,6 +1655,10 @@ async def update_vulnerability_report(
             list; an empty list removes them).
         wstg: Replacement WSTG test ids (replaces the whole list; an
             empty list removes them).
+        owasp_api: Replacement OWASP API Security Top 10:2023 risk ids
+            (replaces the whole list; an empty list removes them).
+        owasp_llm: Replacement OWASP Top 10 for LLM Applications 2025 risk
+            ids (replaces the whole list; an empty list removes them).
         http_exchange_ids: Replacement proxy request ids. Pass an empty
             list to remove all linked exchanges.
         fix_verification: Verification statement for an applyable fix.
@@ -1671,6 +1712,8 @@ async def update_vulnerability_report(
         "screens": screens,
         "asvs": asvs,
         "wstg": wstg,
+        "owasp_api": owasp_api,
+        "owasp_llm": owasp_llm,
     }
     if http_exchange_warning and all(value is None for value in fields.values()):
         return json.dumps(

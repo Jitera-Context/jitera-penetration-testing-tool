@@ -95,6 +95,8 @@ UPDATABLE_REPORT_FIELDS = frozenset(
         "screens",
         "asvs",
         "wstg",
+        "owasp_api",
+        "owasp_llm",
         "http_exchange_ids",
         "fix_verification",
         "fix_pr_body",
@@ -364,6 +366,8 @@ class ReportState:
         screens: list[dict[str, Any]] | None = None,
         asvs: list[str] | None = None,
         wstg: list[str] | None = None,
+        owasp_api: list[str] | None = None,
+        owasp_llm: list[str] | None = None,
         dependency_metadata: dict[str, str] | None = None,
         agent_id: str | None = None,
         agent_name: str | None = None,
@@ -425,6 +429,10 @@ class ReportState:
             report["asvs"] = asvs
         if wstg:
             report["wstg"] = wstg
+        if owasp_api:
+            report["owasp_api"] = owasp_api
+        if owasp_llm:
+            report["owasp_llm"] = owasp_llm
         if http_exchange_ids:
             report["http_exchange_ids"] = http_exchange_ids
         if fix_verification:

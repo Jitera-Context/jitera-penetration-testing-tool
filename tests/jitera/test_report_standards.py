@@ -10,8 +10,11 @@ import pytest
 from strix.jitera.report_standards import (
     ASVS_REQUIREMENTS,
     MAX_IDS,
+    OWASP_API_RISKS,
+    OWASP_LLM_RISKS,
     WSTG_TESTS,
     normalize_standards,
+    normalize_top10,
 )
 from strix.report.state import ReportState, set_global_report_state
 from strix.tools.reporting.tool import _collect_update_changes, _do_create
@@ -151,3 +154,65 @@ def test_a_revision_stores_and_clears_the_standards(report_state: ReportState) -
         report_id, update_reason="not an ASVS failure", fields={"asvs": []}
     )
     assert report_state.vulnerability_reports[0]["asvs"] == []
+
+
+def test_api_and_llm_risks_are_written_as_their_lists_write_them() -> None:
+    assert len(OWASP_API_RISKS) == 10
+    assert len(OWASP_LLM_RISKS) == 10
+    api, llm, errors = normalize_top10(
+        ["API1:2023", "api3", "OWASP API10:2023 Unsafe Consumption of APIs", "API1"],
+        "llm1",
+    )
+    assert api == ["API1:2023", "API3:2023", "API10:2023"]
+    assert llm == ["LLM01:2025"]
+    assert errors == []
+
+
+def test_another_editions_risk_is_refused() -> None:
+    api, llm, errors = normalize_top10(["API1:2019", "API11:2023", "BOLA"], ["LLM01:2023", "LLM11"])
+    assert api == []
+    assert llm == []
+    assert len(errors) == 5
+    assert errors[0].startswith(
+        "owasp_api[0]: 'API1:2019' is not a risk of the OWASP API Security Top 10:2023"
+    )
+    assert errors[3].startswith(
+        "owasp_llm[0]: 'LLM01:2023' is not a risk of the OWASP Top 10 for LLM Applications 2025"
+    )
+
+
+async def test_a_report_keeps_the_risks_it_names(report_state: ReportState) -> None:
+    fields = {
+        "title": "Any member reads another organization's order",
+        "description": "The order API does not check the owner.",
+        "impact": "Order data leak.",
+        "target": "https://app.example.com",
+        "technical_analysis": "No owner check.",
+        "poc_description": "1. GET another order id",
+        "poc_script_code": "GET /api/orders/2",
+        "remediation_steps": "Check the owner.",
+        "evidence": "Another org's order is returned.",
+        "assumptions": "A member account.",
+        "counterevidence": "None found.",
+        "confidence": "high",
+        "severity_change_conditions": "Lower if ids cannot be guessed.",
+        "fix_effort": "low",
+        "cvss_breakdown": _CVSS,
+        "endpoint": "/api/orders/{id}",
+        "method": "GET",
+        "cve": None,
+        "cwe": "CWE-639",
+        "code_locations": None,
+    }
+    result = await _do_create(**fields, owasp_api=["API1"], owasp_llm=None)
+    assert result["success"] is True
+    report = report_state.vulnerability_reports[0]
+    assert report["owasp_api"] == ["API1:2023"]
+    assert "owasp_llm" not in report
+    refused = await _do_create(**{**fields, "title": "Another"}, owasp_llm=["LLM11"])
+    assert refused["success"] is False
+    assert any(e.startswith("owasp_llm[0]") for e in refused["errors"])
+    changes, errors = _collect_update_changes({"owasp_api": [], "owasp_llm": ["LLM01:2025"]})
+    assert errors == []
+    assert changes["owasp_api"] == []
+    assert changes["owasp_llm"] == ["LLM01:2025"]
