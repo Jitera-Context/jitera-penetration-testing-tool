@@ -1,22 +1,23 @@
-Title: create/update_vulnerability_report take the screens a finding shows on, and rate it with a CVSS v4.0 vector
-Why: Jitera's report PDF lists a finding's screens (page, its name, what it has to do with the finding) beside its endpoints; the agent is the only one that knows them. Jitera's AI Controller rates issues with CVSS v4.0, so a finding is rated with a v4.0 base vector (the v3.1 breakdown is still read from callers that send it)
+Title: create/update_vulnerability_report take the screens a finding shows on and its evidence that is not an HTTP exchange, and rate it with a CVSS v4.0 vector
+Why: Jitera's report PDF lists a finding's screens (page, its name, what it has to do with the finding) beside its endpoints; the agent is the only one that knows them. Jitera's AI Controller rates issues with CVSS v4.0, so a finding is rated with a v4.0 base vector (the v3.1 breakdown is still read from callers that send it). A finding proven by a command's output, a browser observation and its screenshot, a callback, data read or a measurement records it as evidence_items (strix/jitera/report_evidence.py), so the AI Controller shows each kind as such
 Upstream-PR: none
 
 diff --git a/strix/tools/reporting/tool.py b/strix/tools/reporting/tool.py
-index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c919298211981622 100644
+index 80cc048f4d3afb536fbc879477df5aba25f2f698..eb91f598ae0c35ba9edd896d6f6fc1337401f907 100644
 --- a/strix/tools/reporting/tool.py
 +++ b/strix/tools/reporting/tool.py
-@@ -16,6 +16,9 @@ from typing import TYPE_CHECKING, Any
+@@ -16,6 +16,10 @@ from typing import TYPE_CHECKING, Any
  
  from agents import RunContextWrapper, function_tool
  
 +from strix.jitera.report_cvss import CVSS_VERSION, read_cvss_vector  # Jitera fork
++from strix.jitera.report_evidence import normalize_evidence_items  # Jitera fork
 +from strix.jitera.report_screens import normalize_screens, validate_screens  # Jitera fork
 +from strix.jitera.report_standards import normalize_standards, normalize_top10  # Jitera fork
  from strix.tools.nullish import clean_optional
  from strix.tools.proxy.tools import existing_request_ids
  
-@@ -282,6 +285,27 @@ def _validate_cvss_breakdown(breakdown: Any) -> list[str]:
+@@ -282,6 +286,27 @@ def _validate_cvss_breakdown(breakdown: Any) -> list[str]:
      ]
  
  
@@ -44,7 +45,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
  def _validate_identifiers(
      cve: str | None, cwe: str | None
  ) -> tuple[str | None, str | None, list[str]]:
-@@ -426,7 +450,16 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
+@@ -426,7 +451,16 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
              changes["fix_effort"] = fix_effort
  
      breakdown = fields.get("cvss_breakdown")
@@ -62,7 +63,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
          breakdown_errors = _validate_cvss_breakdown(breakdown)
          errors.extend(breakdown_errors)
          if not breakdown_errors:
-@@ -453,6 +486,30 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
+@@ -453,6 +487,30 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
              "'file' and an integer 'start_line'"
          )
  
@@ -93,7 +94,27 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
      cve, cwe, identifier_errors = _validate_identifiers(
          clean_optional(fields.get("cve")), clean_optional(fields.get("cwe"))
      )
-@@ -523,6 +580,17 @@ def _rate_dependency_revision(
+@@ -468,6 +526,11 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
+     if raw_http_exchange_ids is not None and not http_exchange_errors:
+         changes["http_exchange_ids"] = http_exchange_ids or []
+ 
++    evidence_items, evidence_item_errors = normalize_evidence_items(fields.get("evidence_items"))
++    errors.extend(evidence_item_errors)
++    if evidence_items is not None and not evidence_item_errors:  # Jitera fork
++        changes["evidence_items"] = evidence_items
++
+     return changes, errors
+ 
+ 
+@@ -479,6 +542,7 @@ _DYNAMIC_ONLY_UPDATE_FIELDS = (
+     "poc_description",
+     "poc_script_code",
+     "http_exchange_ids",
++    "evidence_items",  # Jitera fork
+ )
+ 
+ # A dependency finding is rated in the context of the codebase that pins it, and
+@@ -523,6 +587,17 @@ def _rate_dependency_revision(
      breakdown needs its own reasoning. The reasoning alone can be corrected
      when the record already carries the breakdown it explains.
      """
@@ -111,7 +132,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
      breakdown = changes.pop("cvss_breakdown", None)
      reasoning = changes.pop("contextual_cvss_reasoning", None)
      if breakdown is None and reasoning is None:
-@@ -793,16 +861,22 @@ async def _do_create(
+@@ -793,16 +868,23 @@ async def _do_create(
      confidence: str,
      severity_change_conditions: str,
      fix_effort: str,
@@ -132,10 +153,11 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +    wstg: list[str] | None = None,
 +    owasp_api: list[str] | None = None,
 +    owasp_llm: list[str] | None = None,
++    evidence_items: list[dict[str, Any]] | None = None,
      agent_id: str | None = None,
      agent_name: str | None = None,
  ) -> dict[str, Any]:
-@@ -837,12 +911,20 @@ async def _do_create(
+@@ -837,12 +919,22 @@ async def _do_create(
              f"Invalid fix_effort: {fix_effort!r}. Must be one of: {sorted(_VALID_FIX_EFFORT)}"
          )
  
@@ -154,10 +176,12 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +    errors.extend(standard_errors)
 +    parsed_api, parsed_llm, top10_errors = normalize_top10(owasp_api, owasp_llm)
 +    errors.extend(top10_errors)
++    parsed_evidence_items, evidence_item_errors = normalize_evidence_items(evidence_items)
++    errors.extend(evidence_item_errors)
      cve, cwe, identifier_errors = _validate_identifiers(cve, cwe)
      errors.extend(identifier_errors)
      normalized_http_exchange_ids, http_exchange_errors = _normalize_http_exchange_ids(
-@@ -850,13 +932,10 @@ async def _do_create(
+@@ -850,13 +942,10 @@ async def _do_create(
      )
      errors.extend(http_exchange_errors)
  
@@ -173,7 +197,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
  
      try:
          from strix.report.state import get_global_report_state
-@@ -902,12 +981,19 @@ async def _do_create(
+@@ -902,12 +991,20 @@ async def _do_create(
              "severity_change_conditions": severity_change_conditions,
              "fix_effort": fix_effort,
              "cvss": cvss_score,
@@ -191,10 +215,11 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +            "wstg": parsed_wstg,
 +            "owasp_api": parsed_api,
 +            "owasp_llm": parsed_llm,
++            "evidence_items": parsed_evidence_items,
              "fix_verification": fix_verification,
              "fix_pr_body": fix_pr_body,
              "http_exchange_ids": normalized_http_exchange_ids,
-@@ -995,12 +1081,17 @@ async def create_vulnerability_report(
+@@ -995,13 +1092,19 @@ async def create_vulnerability_report(
      confidence: str,
      severity_change_conditions: str,
      fix_effort: str,
@@ -211,9 +236,11 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +    owasp_api: list[str] | None = None,
 +    owasp_llm: list[str] | None = None,
      http_exchange_ids: list[str] | None = None,
++    evidence_items: list[dict[str, Any]] | None = None,
      confidence_rationale: str | None = None,
      fix_verification: str | None = None,
-@@ -1036,7 +1127,7 @@ async def create_vulnerability_report(
+     fix_pr_body: str | None = None,
+@@ -1036,7 +1139,7 @@ async def create_vulnerability_report(
        Availability impact by itself.
      - Public metadata, internal-looking names or addresses, software
        versions, intended client-side code, and source maps without
@@ -222,7 +249,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
      - Configuration and transport observations require a realistic
        attacker-controlled exploit and direct security impact. Client
        errors, compatibility issues, fingerprinting, and attack-surface
-@@ -1087,7 +1178,7 @@ async def create_vulnerability_report(
+@@ -1087,58 +1190,60 @@ async def create_vulnerability_report(
      - Avoid hedging language; be precise and non-vague.
      - Follow a standard pentest report structure across the fields:
        (1) overview (``description``), (2) severity & CVSS vector
@@ -230,8 +257,14 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +      (``cvss_vector``), (3) affected asset(s) (``target`` /
        ``endpoint``), (4) technical details (``technical_analysis``),
        (5) proof of concept (``poc_description`` + ``poc_script_code``),
-       (6) impact (``impact``), (7) evidence (``evidence``), and
-@@ -1098,47 +1189,48 @@ async def create_vulnerability_report(
+-      (6) impact (``impact``), (7) evidence (``evidence``), and
+-      (8) remediation (``remediation_steps``).
++      (6) impact (``impact``), (7) evidence (``evidence``, with each
++      captured exchange in ``http_exchange_ids`` and any other proof in
++      ``evidence_items``), and (8) remediation (``remediation_steps``).
+ 
+     **White-box requirement**: when source is available, you MUST
+     populate ``code_locations``. See the ``code_locations`` arg below
      for the full rules around ``fix_before`` / ``fix_after``,
      multi-part fixes, and informational-vs-actionable entries.
  
@@ -310,7 +343,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
  
      **CVSS calibration** — score the weakness you actually proved, not a
      hypothetical worst case. Most over-rating comes from these mistakes:
-@@ -1147,22 +1239,21 @@ async def create_vulnerability_report(
+@@ -1147,22 +1252,21 @@ async def create_vulnerability_report(
        requires the attacker to already hold a victim secret (a stolen
        session cookie/token, a leaked one-time link, intercepted traffic),
        that acquisition is not free. Do not score it as
@@ -339,7 +372,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
  
      **CVE / CWE rules**: pass the bare ID only (``CVE-2024-1234``,
      ``CWE-89``) — no name, no parenthetical. Be 100% certain; if
-@@ -1291,12 +1382,56 @@ async def create_vulnerability_report(
+@@ -1291,12 +1395,56 @@ async def create_vulnerability_report(
              to unauthenticated internet traffic would raise this to
              critical").
          fix_effort: One of ``trivial`` / ``low`` / ``medium`` / ``high``.
@@ -397,7 +430,34 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
          http_exchange_ids: Proxy request IDs that prove this finding.
              Copy these IDs from ``list_requests`` or ``view_request``.
              For a finding validated over HTTP, capture and inspect the
-@@ -1445,7 +1580,7 @@ async def create_vulnerability_report(
+@@ -1371,6 +1519,26 @@ async def create_vulnerability_report(
+             - Padding ``fix_before`` with surrounding context lines
+               that aren't part of the fix.
+             - Duplicating the same change across multiple locations.
++        evidence_items: Evidence that is not an HTTP exchange, one object
++            per piece of proof, each with a ``kind`` and that kind's
++            fields (and an optional short ``label``):
++            ``command``: the ``command`` run and an excerpt of its
++            ``output``. ``browser``: the ``action`` taken, the
++            ``observation`` (what the screen showed) and the
++            ``screenshot`` that shows it, by the file name
++            ``agent-browser screenshot`` saved under
++            ``/workspace/.agent-browser-screenshots/`` (e.g.
++            ``"stored-xss.png"``). ``callback``: the ``host`` of the test
++            server that received the call, when (``received_at``, ISO
++            8601) and the ``detail`` it carried. ``data``: ``what`` was
++            read and a masked ``sample`` of it. ``measurement``: ``what``
++            was counted or timed, its ``value`` (a number) and its
++            ``unit``. E.g. ``[{"kind": "command", "command": "id",
++            "output": "uid=33(www-data)"}, {"kind": "measurement",
++            "what": "wrong passwords accepted in a row", "value": 500,
++            "unit": "attempts"}]``. At most 16 items; credential-like
++            values are masked before they are kept. Captured HTTP
++            exchanges go in ``http_exchange_ids``, not here.
+         fix_verification: REQUIRED whenever any ``code_locations`` entry
+             carries a ``fix_after``. A reviewer can apply that
+             suggestion with one click, so an unverified fix ships
+@@ -1445,7 +1613,7 @@ async def create_vulnerability_report(
          confidence_rationale=confidence_rationale,
          severity_change_conditions=severity_change_conditions,
          fix_effort=fix_effort,
@@ -406,7 +466,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
          endpoint=endpoint,
          method=method,
          cve=cve,
-@@ -1454,6 +1589,11 @@ async def create_vulnerability_report(
+@@ -1454,6 +1622,12 @@ async def create_vulnerability_report(
          http_exchange_ids=http_exchange_ids,
          fix_verification=fix_verification,
          fix_pr_body=fix_pr_body,
@@ -415,10 +475,11 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +        wstg=wstg,
 +        owasp_api=owasp_api,
 +        owasp_llm=owasp_llm,
++        evidence_items=evidence_items,
          agent_id=agent_id,
          agent_name=agent_name,
      )
-@@ -1480,6 +1620,7 @@ async def update_vulnerability_report(
+@@ -1480,6 +1654,7 @@ async def update_vulnerability_report(
      confidence_rationale: str | None = None,
      severity_change_conditions: str | None = None,
      fix_effort: str | None = None,
@@ -426,7 +487,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
      cvss_breakdown: dict[str, str] | None = None,
      endpoint: str | None = None,
      method: str | None = None,
-@@ -1490,6 +1631,11 @@ async def update_vulnerability_report(
+@@ -1490,6 +1665,12 @@ async def update_vulnerability_report(
      fix_verification: str | None = None,
      fix_pr_body: str | None = None,
      contextual_cvss_reasoning: str | None = None,
@@ -435,10 +496,11 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +    wstg: list[str] | None = None,
 +    owasp_api: list[str] | None = None,
 +    owasp_llm: list[str] | None = None,
++    evidence_items: list[dict[str, Any]] | None = None,
  ) -> str:
      """Revise a vulnerability report that is already filed, keeping its id.
  
-@@ -1515,9 +1661,11 @@ async def update_vulnerability_report(
+@@ -1515,9 +1696,11 @@ async def update_vulnerability_report(
  
      Notes on specific fields:
  
@@ -453,7 +515,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
        ``contextual_cvss_reasoning`` with it. Pass the reasoning alone to
        correct only the explanation of the rating already on file.
      - A dependency finding never carries ``endpoint``, ``method`` or a PoC.
-@@ -1525,7 +1673,7 @@ async def update_vulnerability_report(
+@@ -1525,7 +1708,7 @@ async def update_vulnerability_report(
      - A field that only explains another field is dropped when the field
        it explains changes and you pass no replacement. Pass
        ``confidence_rationale`` with a new ``confidence``, and
@@ -462,7 +524,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
      - ``code_locations`` replaces the whole list. A location carrying
        ``fix_after`` needs ``fix_verification``.
  
-@@ -1552,13 +1700,27 @@ async def update_vulnerability_report(
+@@ -1552,15 +1735,32 @@ async def update_vulnerability_report(
          confidence_rationale: The gap behind a confidence below ``high``.
          severity_change_conditions: What would move the severity now.
          fix_effort: ``trivial`` / ``low`` / ``medium`` / ``high``.
@@ -490,8 +552,13 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +            ids (replaces the whole list; an empty list removes them).
          http_exchange_ids: Replacement proxy request ids. Pass an empty
              list to remove all linked exchanges.
++        evidence_items: Replacement evidence that is not an HTTP exchange,
++            in the shape ``create_vulnerability_report`` takes (replaces
++            the whole list; an empty list removes them).
          fix_verification: Verification statement for an applyable fix.
-@@ -1599,6 +1761,7 @@ async def update_vulnerability_report(
+         fix_pr_body: Replacement fix PR body.
+         contextual_cvss_reasoning: Dependency findings only. What you
+@@ -1599,6 +1799,7 @@ async def update_vulnerability_report(
          "confidence_rationale": confidence_rationale,
          "severity_change_conditions": severity_change_conditions,
          "fix_effort": fix_effort,
@@ -499,7 +566,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
          "cvss_breakdown": cvss_breakdown,
          "endpoint": endpoint,
          "method": method,
-@@ -1609,6 +1772,11 @@ async def update_vulnerability_report(
+@@ -1609,6 +1810,12 @@ async def update_vulnerability_report(
          "fix_verification": fix_verification,
          "fix_pr_body": fix_pr_body,
          "contextual_cvss_reasoning": contextual_cvss_reasoning,
@@ -508,10 +575,11 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
 +        "wstg": wstg,
 +        "owasp_api": owasp_api,
 +        "owasp_llm": owasp_llm,
++        "evidence_items": evidence_items,
      }
      if http_exchange_warning and all(value is None for value in fields.values()):
          return json.dumps(
-@@ -2166,8 +2334,8 @@ async def create_dependency_report(
+@@ -2166,8 +2373,8 @@ async def create_dependency_report(
        does not run on.
  
      Severity comes from ``contextual_cvss_breakdown`` when you provide one
@@ -522,7 +590,7 @@ index 80cc048f4d3afb536fbc879477df5aba25f2f698..4067b4cf155037aef52d40a0c9192982
      rating, only prioritization.
  
      **Formatting**: use markdown in text fields (``**bold**``, ``inline
-@@ -2247,8 +2415,8 @@ async def create_dependency_report(
+@@ -2247,8 +2454,8 @@ async def create_dependency_report(
              closure, bypass review, preserved behavior, and how each was
              checked.
          contextual_cvss_breakdown: **Required.** Full CVSS v3.1 rating of this

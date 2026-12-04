@@ -1,12 +1,12 @@
-Title: a vulnerability report keeps its screens and its CVSS v4.0 vector, and a revision may replace them
-Why: the screens the reporting tool accepts land in vulnerabilities.json, where Jitera's AI Controller reads them; a CVSS v4.0 rating and a v3.1 breakdown replace each other
+Title: a vulnerability report keeps its screens, its evidence items and its CVSS v4.0 vector, and a revision may replace them
+Why: the screens and evidence items the reporting tool accepts land in vulnerabilities.json, where Jitera's AI Controller reads them; a CVSS v4.0 rating and a v3.1 breakdown replace each other
 Upstream-PR: none
 
 diff --git a/strix/report/state.py b/strix/report/state.py
-index 104e4af4c5b5e17f1dabfd4419974606491a562e..806637d1af202107042607fb612329c93bb32cf8 100644
+index 104e4af4c5b5e17f1dabfd4419974606491a562e..746e9ccb24d4405e376ed7bc39da55ec1977f30a 100644
 --- a/strix/report/state.py
 +++ b/strix/report/state.py
-@@ -87,11 +87,18 @@ UPDATABLE_REPORT_FIELDS = frozenset(
+@@ -87,12 +87,20 @@ UPDATABLE_REPORT_FIELDS = frozenset(
          "fix_effort",
          "cvss",
          "cvss_breakdown",
@@ -23,9 +23,11 @@ index 104e4af4c5b5e17f1dabfd4419974606491a562e..806637d1af202107042607fb612329c9
 +        "owasp_api",
 +        "owasp_llm",
          "http_exchange_ids",
++        "evidence_items",
          "fix_verification",
          "fix_pr_body",
-@@ -110,6 +117,9 @@ _DEPENDENT_REPORT_FIELDS: dict[str, tuple[str, ...]] = {
+     }
+@@ -110,6 +118,9 @@ _DEPENDENT_REPORT_FIELDS: dict[str, tuple[str, ...]] = {
      "confidence": ("confidence_rationale",),
      "severity": ("severity_change_conditions",),
      "cvss": ("cvss_breakdown",),
@@ -35,7 +37,7 @@ index 104e4af4c5b5e17f1dabfd4419974606491a562e..806637d1af202107042607fb612329c9
      "code_locations": ("fix_verification",),
  }
  
-@@ -349,6 +359,8 @@ class ReportState:
+@@ -349,6 +360,8 @@ class ReportState:
          fix_effort: str | None = None,
          cvss: float | None = None,
          cvss_breakdown: dict[str, str] | None = None,
@@ -44,7 +46,7 @@ index 104e4af4c5b5e17f1dabfd4419974606491a562e..806637d1af202107042607fb612329c9
          endpoint: str | None = None,
          method: str | None = None,
          cve: str | None = None,
-@@ -358,6 +370,11 @@ class ReportState:
+@@ -358,6 +371,12 @@ class ReportState:
          fix_verification: str | None = None,
          fix_pr_body: str | None = None,
          finding_class: str | None = None,
@@ -53,10 +55,11 @@ index 104e4af4c5b5e17f1dabfd4419974606491a562e..806637d1af202107042607fb612329c9
 +        wstg: list[str] | None = None,
 +        owasp_api: list[str] | None = None,
 +        owasp_llm: list[str] | None = None,
++        evidence_items: list[dict[str, Any]] | None = None,
          dependency_metadata: dict[str, str] | None = None,
          agent_id: str | None = None,
          agent_name: str | None = None,
-@@ -403,6 +420,10 @@ class ReportState:
+@@ -403,6 +422,10 @@ class ReportState:
              report["cvss"] = cvss
          if cvss_breakdown:
              report["cvss_breakdown"] = cvss_breakdown
@@ -67,7 +70,7 @@ index 104e4af4c5b5e17f1dabfd4419974606491a562e..806637d1af202107042607fb612329c9
          if endpoint:
              report["endpoint"] = endpoint.strip()
          if method:
-@@ -413,6 +434,16 @@ class ReportState:
+@@ -413,8 +436,20 @@ class ReportState:
              report["cwe"] = cwe.strip()
          if code_locations:
              report["code_locations"] = code_locations
@@ -83,4 +86,8 @@ index 104e4af4c5b5e17f1dabfd4419974606491a562e..806637d1af202107042607fb612329c9
 +            report["owasp_llm"] = owasp_llm
          if http_exchange_ids:
              report["http_exchange_ids"] = http_exchange_ids
++        if evidence_items:
++            report["evidence_items"] = evidence_items
          if fix_verification:
+             report["fix_verification"] = fix_verification.strip()
+         if fix_pr_body:

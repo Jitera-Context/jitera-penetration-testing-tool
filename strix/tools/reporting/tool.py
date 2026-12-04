@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from agents import RunContextWrapper, function_tool
 
 from strix.jitera.report_cvss import CVSS_VERSION, read_cvss_vector  # Jitera fork
+from strix.jitera.report_evidence import normalize_evidence_items  # Jitera fork
 from strix.jitera.report_screens import normalize_screens, validate_screens  # Jitera fork
 from strix.jitera.report_standards import normalize_standards, normalize_top10  # Jitera fork
 from strix.tools.nullish import clean_optional
@@ -525,6 +526,11 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
     if raw_http_exchange_ids is not None and not http_exchange_errors:
         changes["http_exchange_ids"] = http_exchange_ids or []
 
+    evidence_items, evidence_item_errors = normalize_evidence_items(fields.get("evidence_items"))
+    errors.extend(evidence_item_errors)
+    if evidence_items is not None and not evidence_item_errors:  # Jitera fork
+        changes["evidence_items"] = evidence_items
+
     return changes, errors
 
 
@@ -536,6 +542,7 @@ _DYNAMIC_ONLY_UPDATE_FIELDS = (
     "poc_description",
     "poc_script_code",
     "http_exchange_ids",
+    "evidence_items",  # Jitera fork
 )
 
 # A dependency finding is rated in the context of the codebase that pins it, and
@@ -877,6 +884,7 @@ async def _do_create(
     wstg: list[str] | None = None,
     owasp_api: list[str] | None = None,
     owasp_llm: list[str] | None = None,
+    evidence_items: list[dict[str, Any]] | None = None,
     agent_id: str | None = None,
     agent_name: str | None = None,
 ) -> dict[str, Any]:
@@ -925,6 +933,8 @@ async def _do_create(
     errors.extend(standard_errors)
     parsed_api, parsed_llm, top10_errors = normalize_top10(owasp_api, owasp_llm)
     errors.extend(top10_errors)
+    parsed_evidence_items, evidence_item_errors = normalize_evidence_items(evidence_items)
+    errors.extend(evidence_item_errors)
     cve, cwe, identifier_errors = _validate_identifiers(cve, cwe)
     errors.extend(identifier_errors)
     normalized_http_exchange_ids, http_exchange_errors = _normalize_http_exchange_ids(
@@ -994,6 +1004,7 @@ async def _do_create(
             "wstg": parsed_wstg,
             "owasp_api": parsed_api,
             "owasp_llm": parsed_llm,
+            "evidence_items": parsed_evidence_items,
             "fix_verification": fix_verification,
             "fix_pr_body": fix_pr_body,
             "http_exchange_ids": normalized_http_exchange_ids,
@@ -1093,6 +1104,7 @@ async def create_vulnerability_report(
     owasp_api: list[str] | None = None,
     owasp_llm: list[str] | None = None,
     http_exchange_ids: list[str] | None = None,
+    evidence_items: list[dict[str, Any]] | None = None,
     confidence_rationale: str | None = None,
     fix_verification: str | None = None,
     fix_pr_body: str | None = None,
@@ -1181,8 +1193,9 @@ async def create_vulnerability_report(
       (``cvss_vector``), (3) affected asset(s) (``target`` /
       ``endpoint``), (4) technical details (``technical_analysis``),
       (5) proof of concept (``poc_description`` + ``poc_script_code``),
-      (6) impact (``impact``), (7) evidence (``evidence``), and
-      (8) remediation (``remediation_steps``).
+      (6) impact (``impact``), (7) evidence (``evidence``, with each
+      captured exchange in ``http_exchange_ids`` and any other proof in
+      ``evidence_items``), and (8) remediation (``remediation_steps``).
 
     **White-box requirement**: when source is available, you MUST
     populate ``code_locations``. See the ``code_locations`` arg below
@@ -1506,6 +1519,26 @@ async def create_vulnerability_report(
             - Padding ``fix_before`` with surrounding context lines
               that aren't part of the fix.
             - Duplicating the same change across multiple locations.
+        evidence_items: Evidence that is not an HTTP exchange, one object
+            per piece of proof, each with a ``kind`` and that kind's
+            fields (and an optional short ``label``):
+            ``command``: the ``command`` run and an excerpt of its
+            ``output``. ``browser``: the ``action`` taken, the
+            ``observation`` (what the screen showed) and the
+            ``screenshot`` that shows it, by the file name
+            ``agent-browser screenshot`` saved under
+            ``/workspace/.agent-browser-screenshots/`` (e.g.
+            ``"stored-xss.png"``). ``callback``: the ``host`` of the test
+            server that received the call, when (``received_at``, ISO
+            8601) and the ``detail`` it carried. ``data``: ``what`` was
+            read and a masked ``sample`` of it. ``measurement``: ``what``
+            was counted or timed, its ``value`` (a number) and its
+            ``unit``. E.g. ``[{"kind": "command", "command": "id",
+            "output": "uid=33(www-data)"}, {"kind": "measurement",
+            "what": "wrong passwords accepted in a row", "value": 500,
+            "unit": "attempts"}]``. At most 16 items; credential-like
+            values are masked before they are kept. Captured HTTP
+            exchanges go in ``http_exchange_ids``, not here.
         fix_verification: REQUIRED whenever any ``code_locations`` entry
             carries a ``fix_after``. A reviewer can apply that
             suggestion with one click, so an unverified fix ships
@@ -1594,6 +1627,7 @@ async def create_vulnerability_report(
         wstg=wstg,
         owasp_api=owasp_api,
         owasp_llm=owasp_llm,
+        evidence_items=evidence_items,
         agent_id=agent_id,
         agent_name=agent_name,
     )
@@ -1636,6 +1670,7 @@ async def update_vulnerability_report(
     wstg: list[str] | None = None,
     owasp_api: list[str] | None = None,
     owasp_llm: list[str] | None = None,
+    evidence_items: list[dict[str, Any]] | None = None,
 ) -> str:
     """Revise a vulnerability report that is already filed, keeping its id.
 
@@ -1723,6 +1758,9 @@ async def update_vulnerability_report(
             ids (replaces the whole list; an empty list removes them).
         http_exchange_ids: Replacement proxy request ids. Pass an empty
             list to remove all linked exchanges.
+        evidence_items: Replacement evidence that is not an HTTP exchange,
+            in the shape ``create_vulnerability_report`` takes (replaces
+            the whole list; an empty list removes them).
         fix_verification: Verification statement for an applyable fix.
         fix_pr_body: Replacement fix PR body.
         contextual_cvss_reasoning: Dependency findings only. What you
@@ -1777,6 +1815,7 @@ async def update_vulnerability_report(
         "wstg": wstg,
         "owasp_api": owasp_api,
         "owasp_llm": owasp_llm,
+        "evidence_items": evidence_items,
     }
     if http_exchange_warning and all(value is None for value in fields.values()):
         return json.dumps(

@@ -100,6 +100,7 @@ UPDATABLE_REPORT_FIELDS = frozenset(
         "owasp_api",
         "owasp_llm",
         "http_exchange_ids",
+        "evidence_items",
         "fix_verification",
         "fix_pr_body",
     }
@@ -375,6 +376,7 @@ class ReportState:
         wstg: list[str] | None = None,
         owasp_api: list[str] | None = None,
         owasp_llm: list[str] | None = None,
+        evidence_items: list[dict[str, Any]] | None = None,
         dependency_metadata: dict[str, str] | None = None,
         agent_id: str | None = None,
         agent_name: str | None = None,
@@ -446,6 +448,8 @@ class ReportState:
             report["owasp_llm"] = owasp_llm
         if http_exchange_ids:
             report["http_exchange_ids"] = http_exchange_ids
+        if evidence_items:
+            report["evidence_items"] = evidence_items
         if fix_verification:
             report["fix_verification"] = fix_verification.strip()
         if fix_pr_body:
