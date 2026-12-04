@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from strix.jitera.coverage_wstg import SKILL_WSTG, entry_tests_skill, skill_wstg_tests
+from strix.jitera.coverage_wstg import SKILL_WSTG, skill_wstg_tests, wstg_tested_skills
 from strix.jitera.report_standards import WSTG_TESTS, canonical_wstg
 from strix.skills import get_available_skills
 from tests.test_report_coverage import _document, _entry, _graph
@@ -48,9 +48,58 @@ def test_a_free_text_row_still_counts_by_its_phrasing() -> None:
 
 
 def test_an_id_the_guide_does_not_define_names_no_class() -> None:
-    assert entry_tests_skill({"risk_area": "WSTG-INPV-99"}, "sql_injection") is False
-    assert entry_tests_skill({"risk_area": ""}, "sql_injection") is False
+    agents = [{"agent_id": "agent-1", "skills": ["sql_injection"]}]
+    for risk_area in ("WSTG-INPV-99", ""):
+        assert (
+            wstg_tested_skills([{"risk_area": risk_area, "agent_id": "agent-1"}], agents) == set()
+        )
     assert skill_wstg_tests("not_a_skill") == ()
+
+
+# WSTG-INPV-11 (code injection) is the nearest test of eight classes.
+_INPV_11_CLASSES = {
+    "rce": "rce-tester",
+    "prototype_pollution": "pp-tester",
+    "insecure_deserialization": "deser-tester",
+    "path_traversal_lfi_rfi": "lfi-tester",
+}
+
+
+def _graph_of_testers() -> dict[str, object]:
+    ids = {skill: f"agent-{i}" for i, skill in enumerate(_INPV_11_CLASSES, start=1)}
+    return _graph(
+        statuses=dict.fromkeys(ids.values(), "completed"),
+        names={ids[skill]: name for skill, name in _INPV_11_CLASSES.items()},
+        metadata={ids[skill]: {"skills": [f"vulnerabilities/{skill}"]} for skill in ids},
+    )
+
+
+def test_a_row_credits_only_the_classes_its_agent_carries() -> None:
+    doc = _document(
+        entries=[_entry(risk_area="WSTG-INPV-11", surface="runReport", agent_id="agent-1")],
+        agent_graph=_graph_of_testers(),
+    )
+
+    unexamined = {
+        str(gap["risk_area"]) for gap in doc["gaps"] if gap["kind"] == "unrecorded_risk_class"
+    }
+    # The rce tester's row records rce; the classes nobody examined stay gaps.
+    assert unexamined == {
+        "prototype pollution",
+        "insecure deserialization",
+        "path traversal lfi rfi",
+    }
+
+
+def test_a_row_without_its_agent_credits_no_class() -> None:
+    doc = _document(
+        entries=[_entry(risk_area="WSTG-INPV-05", surface="searchProducts", agent_id="gone")],
+        agent_graph=_graph(metadata={"agent-1": {"skills": ["sql_injection"]}}),
+    )
+
+    assert [gap["risk_area"] for gap in doc["gaps"] if gap["kind"] == "unrecorded_risk_class"] == [
+        "sql injection"
+    ]
 
 
 def _vulnerability_skills(*, with_jitera: bool) -> set[str]:

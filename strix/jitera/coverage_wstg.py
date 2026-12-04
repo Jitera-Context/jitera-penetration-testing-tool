@@ -4,7 +4,11 @@ Jitera keys a coverage row by the WSTG 4.2 test it ran ("WSTG-INPV-05"), not
 by words such as "SQL injection". The report's gap check
 (``strix.report.coverage.skill_coverage_gaps``) finds a skill's class in the
 ledger by its phrasings, which never match an id, so it also asks this table:
-a row keyed by one of a skill's tests records the skill's class as assessed.
+a row keyed by one of a skill's tests records the skill's class as assessed,
+when the agent that recorded the row carries the skill. One test assesses
+several classes (WSTG-INPV-11 eight), so a row credits only the classes its
+agent was equipped for: an rce tester's code injection row says nothing of the
+prototype pollution class another agent never examined.
 
 Every vulnerability skill, upstream's and Jitera's, maps to at least one test,
 or a row keyed by id would leave its class reported as never examined. WSTG
@@ -15,9 +19,13 @@ components): those map to the tests nearest them, as noted beside each.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from strix.jitera.report_standards import canonical_wstg
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 _AUTHENTICATION = tuple(f"WSTG-ATHN-{n:02d}" for n in range(1, 11))
@@ -99,7 +107,25 @@ def skill_wstg_tests(skill: str) -> tuple[str, ...]:
     return SKILL_WSTG.get(skill, ())
 
 
-def entry_tests_skill(entry: dict[str, Any], skill: str) -> bool:
-    """Whether a coverage row is keyed by one of the tests of ``skill``'s class."""
-    test = canonical_wstg(str(entry.get("risk_area") or ""))
-    return test is not None and test in skill_wstg_tests(skill)
+def wstg_tested_skills(
+    entries: Iterable[dict[str, Any]], agents: Iterable[dict[str, Any]]
+) -> set[str]:
+    """The skills whose class a row keyed by a WSTG 4.2 test records as assessed:
+    those of the test's classes the agent that recorded the row carries (by the
+    bare skill name, as ``agents`` from ``strix.report.coverage`` list them)."""
+    carried = {
+        str(agent.get("agent_id")): {
+            str(skill).rsplit("/", maxsplit=1)[-1].strip().lower()
+            for skill in agent.get("skills") or ()
+        }
+        for agent in agents
+    }
+    tested: set[str] = set()
+    for entry in entries:
+        test = canonical_wstg(str(entry.get("risk_area") or ""))
+        if test is None:
+            continue
+        for skill in carried.get(str(entry.get("agent_id") or ""), ()):
+            if test in skill_wstg_tests(skill):
+                tested.add(skill)
+    return tested
