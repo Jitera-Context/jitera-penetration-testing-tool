@@ -8,6 +8,7 @@ from typing import TypeGuard
 import yaml
 from jinja2 import Environment, StrictUndefined
 
+from strix.jitera.asset_map import load_asset_map  # Jitera fork
 from strix.utils.resource_paths import get_strix_resource_path
 
 
@@ -319,7 +320,9 @@ def load_skills(
         metadata, skill_body = _parse_skill_content(content, file_path)
         if metadata.get("template") == "jinja":
             skill_body = _SKILL_TEMPLATES.from_string(skill_body).render(
-                supports_images=supports_images, coverage_tools=coverage_tools
+                supports_images=supports_images,
+                coverage_tools=coverage_tools,
+                asset_list=load_asset_map() is not None,  # Jitera fork
             )
         skill_content[var_name] = skill_body
         logger.debug("Loaded skill: %s -> %s", skill_name, var_name)

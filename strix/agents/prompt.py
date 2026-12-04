@@ -28,6 +28,7 @@ def _resolve_skills(
     is_whitebox: bool = False,
     is_root: bool = False,
     is_diff_scoped: bool = False,
+    has_asset_list: bool = False,
 ) -> list[str]:
     """Build the deduped, ordered skills list for the prompt render.
 
@@ -73,8 +74,13 @@ def _resolve_skills(
     ordered.append("analysis/severity_calibration")
     if is_root:
         ordered.append("coordination/root_agent")
+    # Jitera fork: a scan given an asset list works from it, and its code is
+    # already mapped, so the source-mapping playbook stays out.
+    if has_asset_list:
+        ordered.append("coordination/asset_map")
     if is_whitebox:
-        ordered.append("coordination/source_aware_whitebox")
+        if not has_asset_list:
+            ordered.append("coordination/source_aware_whitebox")
         ordered.append("custom/source_aware_sast")
         ordered.append("analysis/source_aware_discovery")
         ordered.append("analysis/fix_verification")
@@ -89,6 +95,7 @@ def _resolve_skills(
 
 
 from strix.jitera import brand  # noqa: E402  (Jitera fork)
+from strix.jitera.asset_map import load_asset_map  # noqa: E402  (Jitera fork)
 
 
 def render_system_prompt(
@@ -122,6 +129,7 @@ def render_system_prompt(
             ),
         )
 
+        asset_list = load_asset_map() is not None  # Jitera fork
         shared = {
             name.split("/")[-1]
             for name in _resolve_skills(
@@ -130,6 +138,7 @@ def render_system_prompt(
                 is_whitebox=is_whitebox,
                 is_root=is_root,
                 is_diff_scoped=is_diff_scoped,
+                has_asset_list=asset_list,
             )
         }
         skills_to_load = _resolve_skills(
@@ -138,6 +147,7 @@ def render_system_prompt(
             is_whitebox=is_whitebox,
             is_root=is_root,
             is_diff_scoped=is_diff_scoped,
+            has_asset_list=asset_list,
         )
         skill_content = load_skills(
             skills_to_load, supports_images=supports_images, coverage_tools=coverage_tools
@@ -148,6 +158,7 @@ def render_system_prompt(
         # as a cached prefix; the ones the caller asked for vary and go after.
         rendered = env.get_template("system_prompt.jinja").render(
             scan_user_agent=brand.current().scan_user_agent(""),
+            asset_list=asset_list,
             shared_skill_names=[name for name in skill_content if name in shared],
             requested_skill_names=[name for name in skill_content if name not in shared],
             available_skills=get_available_skills(),
