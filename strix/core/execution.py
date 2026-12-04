@@ -808,7 +808,8 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
                 input=input_data,
                 run_config=_with_image_scrub(run_config, context),
                 context=context,
-                max_turns=max_turns,
+                # Jitera fork: a run replayed after a compaction gets the turns left.
+                max_turns=jitera_compaction.turns_left(agent_id, max_turns),
                 session=session,
                 hooks=hooks,
             )

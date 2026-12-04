@@ -163,6 +163,17 @@ def _urgency(stage: int) -> str:
     return _STAGE_LABELS[stage]
 
 
+def _turns_used(context: RunContextWrapper[dict[str, Any]]) -> int | None:
+    """This call's turn in the agent's run cycle. Jitera fork: the SDK counts the
+    turns of one run, and a compaction before a model call restarts the run, so
+    the turns its stopped runs took are added."""
+    requests = getattr(getattr(context, "usage", None), "requests", None)
+    if not isinstance(requests, int):
+        return None
+    inner = context.context if isinstance(context.context, dict) else {}
+    return requests + 1 + jitera_compaction.turns_before_restart(inner.get("agent_id"))
+
+
 class ReportUsageHooks(RunHooks[dict[str, Any]]):
     """Persist SDK-native usage and warn/stop as turn and cost budgets are consumed."""
 
@@ -270,11 +281,9 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
     ) -> None:
         if not self._max_turns:
             return
-        usage = getattr(context, "usage", None)
-        requests = getattr(usage, "requests", None)
-        if not isinstance(requests, int):
+        turns_used = _turns_used(context)
+        if turns_used is None:
             return
-        turns_used = requests + 1
         stage = _crossed_stage(turns_used / self._max_turns, _TURN_WARN_BANDS)
         if stage is None:
             return
@@ -294,10 +303,9 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
     ) -> None:
         """A soft limit, never a stop: warn 10 turns before it, then every few turns past it."""
         limit = context.context.get(TURN_LIMIT_KEY)
-        requests = getattr(getattr(context, "usage", None), "requests", None)
-        if not isinstance(limit, int) or not isinstance(requests, int):
+        turns_used = _turns_used(context)
+        if not isinstance(limit, int) or turns_used is None:
             return
-        turns_used = requests + 1
         if turns_used == limit - _TURN_LIMIT_WARN_BEFORE:
             content = (
                 f"[NOTICE] You have used {turns_used} of your {limit}-turn limit. Start "

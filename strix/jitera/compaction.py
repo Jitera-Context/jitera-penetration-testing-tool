@@ -18,6 +18,11 @@ provider reported no usage is the whole input counted. The budget is upstream
 compaction's (``strix.llm.compaction.maybe_compact``): the model's context
 window less the larger of the compaction buffer and its output limit.
 
+A compaction restarts the agent's run, and the SDK counts turns per run, so
+the calls the stopped runs made are kept for the cycle
+(``turns_before_restart``): the turn warnings count from the cycle's start, and
+the replay gets only the turns the cycle has left.
+
 A compaction cannot always bring the context under the budget (the system
 prompt and tools alone can be past it on a small window). So after one, the
 first measured call sets the size the next check waits for: that size plus
@@ -66,6 +71,7 @@ class _Call:
 @dataclass
 class _Cycle:
     compactions: int = 0  # per-call compactions this run cycle tried
+    turns: int = 0  # model calls the cycle's runs made before a compaction stopped them
 
 
 # Per agent: its last call, the cycle of an agent that can compact (it runs with
@@ -89,6 +95,19 @@ def arm(agent_id: str) -> None:
     compact starts."""
     _CYCLES[agent_id] = _Cycle()
     _COMPACTED.discard(agent_id)
+
+
+def turns_before_restart(agent_id: object) -> int:
+    """The model calls this agent's run cycle made in runs a compaction stopped:
+    what the SDK's per-run turn count no longer holds."""
+    cycle = _CYCLES.get(agent_id) if isinstance(agent_id, str) else None
+    return cycle.turns if cycle is not None else 0
+
+
+def turns_left(agent_id: str, max_turns: int) -> int:
+    """The turns a run of this cycle may take: ``max_turns`` less those its
+    stopped runs took (at least the one call being replayed)."""
+    return max(1, max_turns - turns_before_restart(agent_id))
 
 
 def _budget(model: str) -> int:
@@ -154,6 +173,7 @@ def before_call(context: Any, model: str, items: list[Any]) -> None:
     if estimate <= max(budget, _HELD_UNTIL.get(agent_id, 0)):
         return
     _LAST.pop(agent_id, None)
+    cycle.turns += requests
     raise CompactionDueError(agent_id, estimate, budget)
 
 

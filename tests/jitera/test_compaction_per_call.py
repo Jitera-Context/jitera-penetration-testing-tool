@@ -262,3 +262,109 @@ async def test_the_run_cycle_compacts_and_replays_the_call(
     assert inputs == ["task", []]
     assert forced == [False, True, False]
     assert ("agent-1" in compaction._HELD_UNTIL) is not compacted
+
+
+_BIG: list[Any] = [{"role": "user", "content": "word " * 2_000}]
+
+
+def _stop_run_at(calls: int) -> None:
+    """A compaction stops the agent's run before the run's call number ``calls + 1``."""
+    with pytest.raises(CompactionDueError):
+        compaction.before_call(_context(calls), "test-model", _BIG)
+
+
+async def _turn_notices(hooks: ReportUsageHooks, runs_calls: int) -> list[tuple[int, str]]:
+    """The notices the hooks add to each call of the replayed run (its own count
+    starts again at 0), by the call's turn in the cycle."""
+    noticed: list[tuple[int, str]] = []
+    for requests in range(runs_calls):
+        context = _context(requests)
+        context.context["turn_limit"] = 60
+        items: list[Any] = []
+        await hooks.on_llm_start(
+            cast("Any", context), cast("Any", SimpleNamespace(name="tester")), None, items
+        )
+        noticed += [
+            (compaction.turns_before_restart("agent-1") + requests + 1, i["content"]) for i in items
+        ]
+    return noticed
+
+
+async def test_the_soft_turn_limit_counts_the_turns_before_a_compaction() -> None:
+    compaction.arm("agent-1")
+    _stop_run_at(40)
+
+    noticed = await _turn_notices(ReportUsageHooks(model="test-model"), 30)
+
+    assert [turn for turn, _ in noticed] == [50, 60, 65, 70]
+    assert "You have used 50 of your 60-turn limit" in noticed[0][1]
+
+
+async def test_the_turn_budget_counts_the_turns_before_a_compaction() -> None:
+    compaction.arm("agent-1")
+    _stop_run_at(40)
+
+    noticed = await _turn_notices(ReportUsageHooks(model="test-model", max_turns=100), 30)
+
+    budget = [(turn, text) for turn, text in noticed if text.startswith("[NOTICE] Turn budget")]
+    assert budget[0] == (70, budget[0][1])
+    assert "Turn budget: 70/100 used" in budget[0][1]
+
+
+class _StoppedRun(_Stream):
+    """A run a compaction stops before the run's call number ``calls + 1``."""
+
+    def __init__(self, calls: int) -> None:
+        super().__init__()
+        self._calls = calls
+
+    async def stream_events(self) -> Any:
+        # Its first call after the cycle's or a compaction's is measured, then it grows.
+        compaction.before_call(_context(1), "test-model", [])
+        compaction.before_call(_context(self._calls), "test-model", _BIG)
+        for event in ():
+            yield event
+
+
+async def test_a_run_replayed_after_a_compaction_gets_the_turns_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    streams = [_StoppedRun(7), _StoppedRun(30), _Stream()]
+    max_turns: list[int] = []
+
+    def _run_streamed(*_args: Any, **kwargs: Any) -> _Stream:
+        max_turns.append(kwargs["max_turns"])
+        return streams[len(max_turns) - 1]
+
+    async def _compact(*_args: Any, force: bool) -> bool:
+        return force
+
+    monkeypatch.setattr(Runner, "run_streamed", _run_streamed)
+    monkeypatch.setattr(execution, "_compact_session", _compact)
+    # A kept tail well under the test's budget, as a real model's is.
+    context_settings = SimpleNamespace(auto_compact=True, keep_tokens=100)
+    monkeypatch.setattr(
+        compaction, "load_settings", lambda: SimpleNamespace(context=context_settings)
+    )
+    coordinator = AgentCoordinator()
+    await coordinator.register("agent-1", "tester", parent_id=None)
+
+    result = await execution._run_cycle(
+        object(),
+        coordinator,
+        "agent-1",
+        input_data="task",
+        run_config=cast("RunConfig", object()),
+        context={"agent_id": "agent-1"},
+        max_turns=50,
+        session=cast("Any", _Session()),
+        interactive=False,
+        event_sink=None,
+        hooks=None,
+    )
+
+    assert result is streams[2]
+    assert max_turns == [50, 43, 13]
+    # A new cycle has its whole budget again.
+    compaction.arm("agent-1")
+    assert compaction.turns_left("agent-1", 50) == 50
