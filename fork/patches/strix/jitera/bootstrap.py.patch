@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/bootstrap.py b/strix/jitera/bootstrap.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..c3dc9be2dbb96b15a09f4f0b79ed29b297033a44
+index 0000000000000000000000000000000000000000..61c040fd6d419bad1266ec5f0d77a6291d3862ee
 --- /dev/null
 +++ b/strix/jitera/bootstrap.py
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,183 @@
 +"""Entry point of the ``jitera-pentest`` command.
 +
 +Order matters: activate the Jitera brand and environment defaults first, then
@@ -29,6 +29,7 @@ index 0000000000000000000000000000000000000000..c3dc9be2dbb96b15a09f4f0b79ed29b2
 +from urllib.parse import urlparse
 +
 +from strix.jitera import brand, dotenv
++from strix.jitera.turn_limits import DEFAULT_TURN_LIMITS, TURN_LIMITS_VAR
 +
 +
 +if TYPE_CHECKING:
@@ -45,6 +46,10 @@ index 0000000000000000000000000000000000000000..c3dc9be2dbb96b15a09f4f0b79ed29b2
 +    # the configured reasoning effort (default "high") was silently dropped and
 +    # scans hung in reconnaissance. Send it to catalog-unknown models by default.
 +    "STRIX_FORCE_REASONING_FOR_UNKNOWN": "true",
++    # A soft turn limit for the skills mapping and recon sub-agents carry
++    # (strix/jitera/turn_limits.py): a mapping agent once took 330 of a scan's
++    # 422 model calls and no attack ever started.
++    TURN_LIMITS_VAR: DEFAULT_TURN_LIMITS,
 +}
 +
 +# Upstream features that lead to the upstream vendor's services.
@@ -139,6 +144,16 @@ index 0000000000000000000000000000000000000000..c3dc9be2dbb96b15a09f4f0b79ed29b2
 +        register_agent_tools(*tools)
 +
 +
++def read_asset_list() -> None:
++    """Read the scan's asset list (``JITERA_PENTEST_ASSET_FILE``) now, before the
++    scan's event loop starts. At its 20,000-operation bound the file takes seconds
++    to parse, and the first agent prompt reads it: on the event loop that would
++    hold every agent. It is kept parsed while the file is unchanged."""
++    from strix.jitera.asset_map import load_asset_map
++
++    load_asset_map()
++
++
 +def load_env_file() -> None:
 +    """Read our .env (see strix/jitera/dotenv.py). The real environment wins."""
 +    path = dotenv.default_env_file()
@@ -171,6 +186,7 @@ index 0000000000000000000000000000000000000000..c3dc9be2dbb96b15a09f4f0b79ed29b2
 +
 +    install_user_agent()
 +    register_extensions()
++    read_asset_list()
 +
 +    from strix.interface.main import main as strix_main
 +

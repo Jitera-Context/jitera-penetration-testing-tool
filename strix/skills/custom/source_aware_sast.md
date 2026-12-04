@@ -1,6 +1,7 @@
 ---
 name: source-aware-sast
 description: Practical source-aware SAST and AST playbook for opengrep, ast-grep, gitleaks, and trivy fs
+template: jinja
 ---
 
 # Source-Aware SAST Playbook
@@ -15,6 +16,25 @@ Run tools from repo root and store outputs in a dedicated artifact directory:
 mkdir -p /workspace/.source-aware
 ```
 
+{% if asset_list %}
+## Per-Repository Passes
+
+This scan's asset list already maps the code, so there is no repository-wide
+mapping baseline: no repository-wide opengrep, ast-grep or Tree-sitter pass.
+Per repository, run one secrets pass and one dependency pass: tool runs, not
+reading. Run the other tools here on the files of the operation under test.
+
+```bash
+ART=/workspace/.source-aware
+mkdir -p "$ART"
+
+gitleaks detect --source . --report-format json --report-path "$ART/gitleaks.json" || true
+trufflehog filesystem --no-update --json --no-verification . > "$ART/trufflehog.json" || true
+trivy fs --scanners vuln,misconfig --timeout 30m --offline-scan \
+  --format json --output "$ART/trivy-fs.json" . || true
+```
+
+{% else %}
 ## Baseline Coverage Bundle (Recommended)
 
 Run this baseline once per repository before deep narrowing:
@@ -63,6 +83,7 @@ trivy fs --scanners vuln,misconfig --timeout 30m --offline-scan \
   --format json --output "$ART/trivy-fs.json" . || true
 ```
 
+{% endif %}
 ## Opengrep First Pass
 
 Use Opengrep as the default static triage pass. Rules are bundled offline in `/opt/opengrep-rules` (one directory per language, plus `generic/secrets`):

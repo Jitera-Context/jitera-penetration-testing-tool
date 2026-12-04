@@ -5,15 +5,16 @@ of them, by the OWASP requirements it fails, the tests that found it and the
 OWASP Top 10 risks of an API (``owasp_api``, API Security Top 10:2023,
 "API1:2023") or an AI feature (``owasp_llm``, Top 10 for LLM Applications
 2025, "LLM01:2025") it is:
-``asvs``, requirement numbers of the OWASP Application Security Verification
-Standard 4.0.3 ("4.1.3"), and ``wstg``, test ids of the OWASP Web Security
-Testing Guide 4.2 ("WSTG-ATHZ-04"). Only ids those standards define are kept:
-an id the agent cannot place is refused, never guessed, since Jitera's report
-prints them as the finding's classification.
+``asvs``, requirement ids of the OWASP Application Security Verification
+Standard 5.0.0 ("v5.0.0-8.2.2"), and ``wstg``, test ids of the OWASP Web
+Security Testing Guide 4.2 ("WSTG-ATHZ-04"). Only ids those standards define
+are kept: an id the agent cannot place is refused, never guessed, since
+Jitera's report prints them as the finding's classification.
 
-The lists are the standards' own: every requirement of ASVS 4.0.3 but the
-eight it marks deleted (OWASP/ASVS v4.0.3, 4.0/docs_en, the -en.json), and
-every test of WSTG 4.2 (OWASP/wstg v4.2, checklist/checklist.json).
+The lists are the standards' own: every requirement of ASVS 5.0.0, generated
+from its release file (``report_asvs``, fork/scripts/asvs-requirements.py), and
+every test of WSTG 4.2 with its name, generated from the guide's checklist
+(``report_wstg``, fork/scripts/wstg-tests.py).
 """
 
 from __future__ import annotations
@@ -21,400 +22,34 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from strix.jitera.report_asvs import ASVS_REQUIREMENTS, ASVS_VERSION
+from strix.jitera.report_wstg import WSTG_TEST_NAMES, WSTG_VERSION
 
-ASVS_VERSION = "4.0.3"
-WSTG_VERSION = "4.2"
 
 # The most ids of each standard one report keeps.
 MAX_IDS = 10
 
-ASVS_REQUIREMENTS = frozenset(
-    {
-        "1.1.1",
-        "1.1.2",
-        "1.1.3",
-        "1.1.4",
-        "1.1.5",
-        "1.1.6",
-        "1.1.7",
-        "1.2.1",
-        "1.2.2",
-        "1.2.3",
-        "1.2.4",
-        "1.4.1",
-        "1.4.4",
-        "1.4.5",
-        "1.5.1",
-        "1.5.2",
-        "1.5.3",
-        "1.5.4",
-        "1.6.1",
-        "1.6.2",
-        "1.6.3",
-        "1.6.4",
-        "1.7.1",
-        "1.7.2",
-        "1.8.1",
-        "1.8.2",
-        "1.9.1",
-        "1.9.2",
-        "1.10.1",
-        "1.11.1",
-        "1.11.2",
-        "1.11.3",
-        "1.12.2",
-        "1.14.1",
-        "1.14.2",
-        "1.14.3",
-        "1.14.4",
-        "1.14.5",
-        "1.14.6",
-        "2.1.1",
-        "2.1.2",
-        "2.1.3",
-        "2.1.4",
-        "2.1.5",
-        "2.1.6",
-        "2.1.7",
-        "2.1.8",
-        "2.1.9",
-        "2.1.10",
-        "2.1.11",
-        "2.1.12",
-        "2.2.1",
-        "2.2.2",
-        "2.2.3",
-        "2.2.4",
-        "2.2.5",
-        "2.2.6",
-        "2.2.7",
-        "2.3.1",
-        "2.3.2",
-        "2.3.3",
-        "2.4.1",
-        "2.4.2",
-        "2.4.3",
-        "2.4.4",
-        "2.4.5",
-        "2.5.1",
-        "2.5.2",
-        "2.5.3",
-        "2.5.4",
-        "2.5.5",
-        "2.5.6",
-        "2.5.7",
-        "2.6.1",
-        "2.6.2",
-        "2.6.3",
-        "2.7.1",
-        "2.7.2",
-        "2.7.3",
-        "2.7.4",
-        "2.7.5",
-        "2.7.6",
-        "2.8.1",
-        "2.8.2",
-        "2.8.3",
-        "2.8.4",
-        "2.8.5",
-        "2.8.6",
-        "2.8.7",
-        "2.9.1",
-        "2.9.2",
-        "2.9.3",
-        "2.10.1",
-        "2.10.2",
-        "2.10.3",
-        "2.10.4",
-        "3.1.1",
-        "3.2.1",
-        "3.2.2",
-        "3.2.3",
-        "3.2.4",
-        "3.3.1",
-        "3.3.2",
-        "3.3.3",
-        "3.3.4",
-        "3.4.1",
-        "3.4.2",
-        "3.4.3",
-        "3.4.4",
-        "3.4.5",
-        "3.5.1",
-        "3.5.2",
-        "3.5.3",
-        "3.6.1",
-        "3.6.2",
-        "3.7.1",
-        "4.1.1",
-        "4.1.2",
-        "4.1.3",
-        "4.1.5",
-        "4.2.1",
-        "4.2.2",
-        "4.3.1",
-        "4.3.2",
-        "4.3.3",
-        "5.1.1",
-        "5.1.2",
-        "5.1.3",
-        "5.1.4",
-        "5.1.5",
-        "5.2.1",
-        "5.2.2",
-        "5.2.3",
-        "5.2.4",
-        "5.2.5",
-        "5.2.6",
-        "5.2.7",
-        "5.2.8",
-        "5.3.1",
-        "5.3.2",
-        "5.3.3",
-        "5.3.4",
-        "5.3.5",
-        "5.3.6",
-        "5.3.7",
-        "5.3.8",
-        "5.3.9",
-        "5.3.10",
-        "5.4.1",
-        "5.4.2",
-        "5.4.3",
-        "5.5.1",
-        "5.5.2",
-        "5.5.3",
-        "5.5.4",
-        "6.1.1",
-        "6.1.2",
-        "6.1.3",
-        "6.2.1",
-        "6.2.2",
-        "6.2.3",
-        "6.2.4",
-        "6.2.5",
-        "6.2.6",
-        "6.2.7",
-        "6.2.8",
-        "6.3.1",
-        "6.3.2",
-        "6.3.3",
-        "6.4.1",
-        "6.4.2",
-        "7.1.1",
-        "7.1.2",
-        "7.1.3",
-        "7.1.4",
-        "7.2.1",
-        "7.2.2",
-        "7.3.1",
-        "7.3.3",
-        "7.3.4",
-        "7.4.1",
-        "7.4.2",
-        "7.4.3",
-        "8.1.1",
-        "8.1.2",
-        "8.1.3",
-        "8.1.4",
-        "8.1.5",
-        "8.1.6",
-        "8.2.1",
-        "8.2.2",
-        "8.2.3",
-        "8.3.1",
-        "8.3.2",
-        "8.3.3",
-        "8.3.4",
-        "8.3.5",
-        "8.3.6",
-        "8.3.7",
-        "8.3.8",
-        "9.1.1",
-        "9.1.2",
-        "9.1.3",
-        "9.2.1",
-        "9.2.2",
-        "9.2.3",
-        "9.2.4",
-        "9.2.5",
-        "10.1.1",
-        "10.2.1",
-        "10.2.2",
-        "10.2.3",
-        "10.2.4",
-        "10.2.5",
-        "10.2.6",
-        "10.3.1",
-        "10.3.2",
-        "10.3.3",
-        "11.1.1",
-        "11.1.2",
-        "11.1.3",
-        "11.1.4",
-        "11.1.5",
-        "11.1.6",
-        "11.1.7",
-        "11.1.8",
-        "12.1.1",
-        "12.1.2",
-        "12.1.3",
-        "12.2.1",
-        "12.3.1",
-        "12.3.2",
-        "12.3.3",
-        "12.3.4",
-        "12.3.5",
-        "12.3.6",
-        "12.4.1",
-        "12.4.2",
-        "12.5.1",
-        "12.5.2",
-        "12.6.1",
-        "13.1.1",
-        "13.1.3",
-        "13.1.4",
-        "13.1.5",
-        "13.2.1",
-        "13.2.2",
-        "13.2.3",
-        "13.2.5",
-        "13.2.6",
-        "13.3.1",
-        "13.3.2",
-        "13.4.1",
-        "13.4.2",
-        "14.1.1",
-        "14.1.2",
-        "14.1.3",
-        "14.1.4",
-        "14.1.5",
-        "14.2.1",
-        "14.2.2",
-        "14.2.3",
-        "14.2.4",
-        "14.2.5",
-        "14.2.6",
-        "14.3.2",
-        "14.3.3",
-        "14.4.1",
-        "14.4.2",
-        "14.4.3",
-        "14.4.4",
-        "14.4.5",
-        "14.4.6",
-        "14.4.7",
-        "14.5.1",
-        "14.5.2",
-        "14.5.3",
-        "14.5.4",
-    }
-)
+WSTG_TESTS = frozenset(WSTG_TEST_NAMES)
 
-WSTG_TESTS = frozenset(
-    {
-        "WSTG-INFO-01",
-        "WSTG-INFO-02",
-        "WSTG-INFO-03",
-        "WSTG-INFO-04",
-        "WSTG-INFO-05",
-        "WSTG-INFO-06",
-        "WSTG-INFO-07",
-        "WSTG-INFO-08",
-        "WSTG-INFO-09",
-        "WSTG-INFO-10",
-        "WSTG-CONF-01",
-        "WSTG-CONF-02",
-        "WSTG-CONF-03",
-        "WSTG-CONF-04",
-        "WSTG-CONF-05",
-        "WSTG-CONF-06",
-        "WSTG-CONF-07",
-        "WSTG-CONF-08",
-        "WSTG-CONF-09",
-        "WSTG-CONF-10",
-        "WSTG-CONF-11",
-        "WSTG-IDNT-01",
-        "WSTG-IDNT-02",
-        "WSTG-IDNT-03",
-        "WSTG-IDNT-04",
-        "WSTG-IDNT-05",
-        "WSTG-ATHN-01",
-        "WSTG-ATHN-02",
-        "WSTG-ATHN-03",
-        "WSTG-ATHN-04",
-        "WSTG-ATHN-05",
-        "WSTG-ATHN-06",
-        "WSTG-ATHN-07",
-        "WSTG-ATHN-08",
-        "WSTG-ATHN-09",
-        "WSTG-ATHN-10",
-        "WSTG-ATHZ-01",
-        "WSTG-ATHZ-02",
-        "WSTG-ATHZ-03",
-        "WSTG-ATHZ-04",
-        "WSTG-SESS-01",
-        "WSTG-SESS-02",
-        "WSTG-SESS-03",
-        "WSTG-SESS-04",
-        "WSTG-SESS-05",
-        "WSTG-SESS-06",
-        "WSTG-SESS-07",
-        "WSTG-SESS-08",
-        "WSTG-SESS-09",
-        "WSTG-INPV-01",
-        "WSTG-INPV-02",
-        "WSTG-INPV-03",
-        "WSTG-INPV-04",
-        "WSTG-INPV-05",
-        "WSTG-INPV-06",
-        "WSTG-INPV-07",
-        "WSTG-INPV-08",
-        "WSTG-INPV-09",
-        "WSTG-INPV-10",
-        "WSTG-INPV-11",
-        "WSTG-INPV-12",
-        "WSTG-INPV-13",
-        "WSTG-INPV-14",
-        "WSTG-INPV-15",
-        "WSTG-INPV-16",
-        "WSTG-INPV-17",
-        "WSTG-INPV-18",
-        "WSTG-INPV-19",
-        "WSTG-ERRH-01",
-        "WSTG-ERRH-02",
-        "WSTG-CRYP-01",
-        "WSTG-CRYP-02",
-        "WSTG-CRYP-03",
-        "WSTG-CRYP-04",
-        "WSTG-BUSL-01",
-        "WSTG-BUSL-02",
-        "WSTG-BUSL-03",
-        "WSTG-BUSL-04",
-        "WSTG-BUSL-05",
-        "WSTG-BUSL-06",
-        "WSTG-BUSL-07",
-        "WSTG-BUSL-08",
-        "WSTG-BUSL-09",
-        "WSTG-CLNT-01",
-        "WSTG-CLNT-02",
-        "WSTG-CLNT-03",
-        "WSTG-CLNT-04",
-        "WSTG-CLNT-05",
-        "WSTG-CLNT-06",
-        "WSTG-CLNT-07",
-        "WSTG-CLNT-08",
-        "WSTG-CLNT-09",
-        "WSTG-CLNT-10",
-        "WSTG-CLNT-11",
-        "WSTG-CLNT-12",
-        "WSTG-CLNT-13",
-        "WSTG-APIT-01",
-    }
+# An ASVS id names its version, the way ASVS 5.0.0 cites a requirement
+# ("v5.0.0-8.2.2"), so a requirement numbered by an older edition is never read
+# as the 5.0.0 one that shares its number.
+_ASVS = re.compile(
+    r"^(?:OWASP\s*)?(?:ASVS[\s:-]*)?v?"
+    + re.escape(ASVS_VERSION)
+    + r"[\s:-]*V?(\d{1,2}\.\d{1,2}\.\d{1,2})$",
+    re.IGNORECASE,
 )
-
-_ASVS = re.compile(r"^(?:ASVS\s*(?:4\.0\.3)?\s*)?V?(\d{1,2}\.\d{1,2}\.\d{1,2})$", re.IGNORECASE)
 _WSTG = re.compile(r"^WSTG-(?:V\d+-)?([A-Z]{4})-(\d{2})$", re.IGNORECASE)
+
+
+def canonical_wstg(item: str) -> str | None:
+    """A WSTG 4.2 test id written as the guide writes it ("WSTG-ATHZ-04"), from
+    any case or a versioned spelling ("wstg-v42-athz-04"); ``None`` when it is
+    not the id of a test the guide defines."""
+    match = _WSTG.match(item.strip())
+    test = f"WSTG-{match.group(1).upper()}-{match.group(2)}" if match else None
+    return test if test in WSTG_TESTS else None
 
 
 def _items(raw: Any) -> list[str]:
@@ -428,27 +63,27 @@ def _items(raw: Any) -> list[str]:
 
 
 def normalize_standards(asvs: Any, wstg: Any) -> tuple[list[str], list[str], list[str]]:
-    """The ASVS requirement numbers and WSTG test ids a report names, each
-    written as its standard writes it ("4.1.3", "WSTG-ATHZ-04"), once and at
+    """The ASVS requirement ids and WSTG test ids a report names, each written
+    as its standard writes it ("v5.0.0-8.2.2", "WSTG-ATHZ-04"), once and at
     most ``MAX_IDS`` of each, and an error for each id the standard does not
     define."""
     errors: list[str] = []
     requirements: list[str] = []
     for i, item in enumerate(_items(asvs)):
         match = _ASVS.match(item)
-        number = match.group(1) if match else None
-        if number not in ASVS_REQUIREMENTS:
+        requirement = f"v{ASVS_VERSION}-{match.group(1)}" if match else None
+        if requirement not in ASVS_REQUIREMENTS:
             errors.append(
-                f"asvs[{i}]: {item!r} is not a requirement of OWASP ASVS {ASVS_VERSION}"
-                ' - give its number, e.g. "4.1.3", or omit it'
+                f"asvs[{i}]: {item!r} is not an OWASP ASVS {ASVS_VERSION} requirement id"
+                f' - cite it as ASVS {ASVS_VERSION} does, e.g. "v{ASVS_VERSION}-8.2.2",'
+                " or omit it"
             )
-        elif number not in requirements:
-            requirements.append(number)
+        elif requirement not in requirements:
+            requirements.append(requirement)
     tests: list[str] = []
     for i, item in enumerate(_items(wstg)):
-        match = _WSTG.match(item)
-        test = f"WSTG-{match.group(1).upper()}-{match.group(2)}" if match else None
-        if test not in WSTG_TESTS:
+        test = canonical_wstg(item)
+        if test is None:
             errors.append(
                 f"wstg[{i}]: {item!r} is not a test of the OWASP WSTG {WSTG_VERSION}"
                 ' - give its id, e.g. "WSTG-ATHZ-04", or omit it'

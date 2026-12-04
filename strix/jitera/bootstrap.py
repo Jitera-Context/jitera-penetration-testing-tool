@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from strix.jitera import brand, dotenv
+from strix.jitera.turn_limits import DEFAULT_TURN_LIMITS, TURN_LIMITS_VAR
 
 
 if TYPE_CHECKING:
@@ -35,6 +36,10 @@ ENV_DEFAULTS: dict[str, str] = {
     # the configured reasoning effort (default "high") was silently dropped and
     # scans hung in reconnaissance. Send it to catalog-unknown models by default.
     "STRIX_FORCE_REASONING_FOR_UNKNOWN": "true",
+    # A soft turn limit for the skills mapping and recon sub-agents carry
+    # (strix/jitera/turn_limits.py): a mapping agent once took 330 of a scan's
+    # 422 model calls and no attack ever started.
+    TURN_LIMITS_VAR: DEFAULT_TURN_LIMITS,
 }
 
 # Upstream features that lead to the upstream vendor's services.
@@ -129,6 +134,16 @@ def register_extensions() -> None:
         register_agent_tools(*tools)
 
 
+def read_asset_list() -> None:
+    """Read the scan's asset list (``JITERA_PENTEST_ASSET_FILE``) now, before the
+    scan's event loop starts. At its 20,000-operation bound the file takes seconds
+    to parse, and the first agent prompt reads it: on the event loop that would
+    hold every agent. It is kept parsed while the file is unchanged."""
+    from strix.jitera.asset_map import load_asset_map
+
+    load_asset_map()
+
+
 def load_env_file() -> None:
     """Read our .env (see strix/jitera/dotenv.py). The real environment wins."""
     path = dotenv.default_env_file()
@@ -161,6 +176,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     install_user_agent()
     register_extensions()
+    read_asset_list()
 
     from strix.interface.main import main as strix_main
 

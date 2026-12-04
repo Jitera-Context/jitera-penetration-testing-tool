@@ -67,6 +67,7 @@ def _open_output_sink() -> TextIO:
 
 
 from strix.jitera import brand  # noqa: E402  (Jitera fork)
+from strix.jitera.turn_limits import subagent_turn_limits  # noqa: E402  (Jitera fork)
 
 
 class GoTuiRuntime:
@@ -236,6 +237,7 @@ class GoTuiRuntime:
                 max_budget_usd=self.args.max_budget_usd,
                 event_sink=self.capture_event,
                 mcp_status_sink=self.capture_mcp_status,
+                subagent_turn_limits=subagent_turn_limits(),  # Jitera fork
             )
             await self._sync_agent_state()
             if self.controller.scan_state == "running":

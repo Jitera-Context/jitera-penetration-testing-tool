@@ -1,0 +1,53 @@
+Title: A coverage row names the WSTG 4.2 test it ran by its id, and an asset list's entry point by its operationId
+Why: The AI Controller lays coverage out as the OWASP WSTG checklist per entry point, so under the Jitera profile a risk area is a WSTG 4.2 test id and, when the scan has an asset list (JITERA_PENTEST_ASSET_FILE), a surface is one of its operationIds or what the run reached that the list does not hold (strix/jitera/coverage_keys.py). Upstream's profile keeps free-text surfaces and risk areas.
+Upstream-PR: none
+
+diff --git a/strix/tools/coverage/tools.py b/strix/tools/coverage/tools.py
+index 94c31fb987e3e2b965b28bde4f76b97b49368d05..b54e47ffc85f0b060ad21bfe8f3254b811672b37 100644
+--- a/strix/tools/coverage/tools.py
++++ b/strix/tools/coverage/tools.py
+@@ -27,6 +27,8 @@ from typing import Any
+ 
+ from agents import RunContextWrapper, function_tool
+ 
++from strix.jitera.coverage_keys import coverage_keys  # Jitera fork
++
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -200,6 +202,10 @@ def _record_impl(
+     normalized, errors = _validate(
+         surface=surface, risk_area=risk_area, outcome=outcome, evidence=evidence
+     )
++    # Jitera fork: a row is keyed by a WSTG test id, and by an asset list's operation
++    # (strix/jitera/coverage_keys.py).
++    surface, risk_area, key_errors = coverage_keys(surface, risk_area)
++    errors.extend(key_errors)
+     if errors:
+         return {"success": False, "error": "Validation failed", "errors": errors}
+ 
+@@ -425,10 +431,20 @@ async def record_coverage(
+     Args:
+         surface: What you reviewed — an endpoint, route, parameter,
+             file, component, or host (e.g. ``"POST /api/orders/{id}"``,
+-            ``"src/auth/session.py"``, ``"admin dashboard"``).
+-        risk_area: What you were testing it for (e.g. ``"IDOR /
+-            object-level authorization"``, ``"SQL injection"``,
+-            ``"SSRF"``).
++            ``"src/auth/session.py"``, ``"admin dashboard"``). When the
++            scan has an asset list (an OpenAPI file of the target's
++            entry points), name an entry point it lists by its
++            ``operationId`` (e.g. ``"getApiKeys"``), anything the run
++            reached that the list does not hold by its method and path,
++            URL, or host, and a check of the code alone (a secrets or
++            dependency pass, a finding in a file) by its repository file
++            (e.g. ``"shop-api/config/secrets.yml"``).
++        risk_area: The OWASP WSTG 4.2 test you ran on the surface, by
++            its id (e.g. ``"WSTG-ATHZ-04"`` for insecure direct object
++            references, ``"WSTG-INPV-05"`` for SQL injection,
++            ``"WSTG-INPV-19"`` for SSRF). One row per test: a surface
++            tested for two risks is two rows. Words instead of an id
++            are refused with the closest tests.
+         outcome: One of ``reported`` / ``no_issue_found`` /
+             ``ruled_out`` / ``not_applicable`` / ``needs_follow_up``.
+         evidence: How you know. Required for ``ruled_out``,

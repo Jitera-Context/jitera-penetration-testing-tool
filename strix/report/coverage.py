@@ -32,6 +32,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from strix.jitera.coverage_wstg import wstg_tested_skills  # Jitera fork
 from strix.report.writer import atomic_write_text
 from strix.skills import get_available_skills
 
@@ -259,9 +260,13 @@ def skill_coverage_gaps(
                 carriers.setdefault(leaf, []).append(str(agent["agent_name"]))
 
     gaps: list[dict[str, Any]] = []
+    # Jitera fork: a row keyed by a WSTG test of a class its agent carries records it too.
+    wstg_tested = wstg_tested_skills(entries, agents)
     for skill, agent_names in sorted(carriers.items()):
         phrasings = _skill_phrasings(skill)
         if any(_entry_is_about(entry, phrasings) for entry in entries):
+            continue
+        if skill in wstg_tested:
             continue
         gaps.append(
             {
