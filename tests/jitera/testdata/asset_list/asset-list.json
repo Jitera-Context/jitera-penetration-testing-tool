@@ -1,0 +1,29 @@
+{
+ "schema": "jitera.asset-list.v1",
+ "generated_at": "2026-12-04T09:30:00Z",
+ "complete": false,
+ "repositories": [
+  {"slug":"shop-api","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"listed","operations":9,"noir":{"routes":4,"kept":1,"dropped":2,"unreviewed":1}},
+  {"slug":"web","commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"listed","operations":4},
+  {"slug":"authkit","commit":"cccccccccccccccccccccccccccccccccccccccc","status":"listed","operations":0},
+  {"slug":"legacy","commit":"dddddddddddddddddddddddddddddddddddddddd","status":"noir_only","operations":2,"noir":{"routes":2,"kept":0,"dropped":0,"unreviewed":2}},
+  {"slug":"broken","commit":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","status":"failed","operations":0}
+ ],
+ "operations": [
+  {"operation_id":"listUsers","kind":"api","method":"GET","path":"/admin/users","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","api"],"auth":["admin"],"wstg":[],"start_here":true,"source":"claude-code"},
+  {"operation_id":"signIn","kind":"api","method":"POST","path":"/api/auth/login","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","api"],"auth":[],"wstg":["WSTG-ATHN-03"],"start_here":true,"source":"claude-code"},
+  {"operation_id":"getKey","kind":"api","method":"GET","path":"/api/keys/{id}","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","api"],"auth":["session"],"wstg":["WSTG-ATHZ-04","WSTG-ATHZ-02"],"start_here":true,"source":"claude-code"},
+  {"operation_id":"deleteKey","kind":"api","method":"DELETE","path":"/api/keys/{id}","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","api"],"auth":["session","token"],"wstg":[],"start_here":false,"source":"claude-code"},
+  {"operation_id":"uploadAvatar","kind":"api","method":"POST","path":"/api/me/avatar","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","api"],"auth":["session"],"wstg":[],"start_here":true,"source":"claude-code"},
+  {"operation_id":"health","kind":"api","method":"GET","path":"/healthz","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","api"],"auth":[],"wstg":[],"start_here":false,"source":"claude-code"},
+  {"operation_id":"web_health","kind":"api","method":"GET","path":"/healthz","host":"shop.example.com","repository":"web","tags":["storefront","api"],"auth":[],"wstg":[],"start_here":false,"source":"claude-code"},
+  {"operation_id":"stripeHook","kind":"webhook","method":"POST","path":"/hooks/stripe","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","webhook"],"auth":[],"wstg":[],"start_here":true,"source":"claude-code"},
+  {"operation_id":"getInternalDebug","kind":"api","method":"GET","path":"/internal/debug","host":"shop.example.com","repository":"shop-api","tags":["shop-api","api","unreviewed"],"auth":[],"wstg":[],"start_here":false,"source":"noir"},
+  {"operation_id":"web_getKey","kind":"api","method":"GET","path":"/keys","host":"shop.example.com","repository":"web","tags":["storefront","api"],"auth":[],"wstg":[],"start_here":false,"source":"claude-code"},
+  {"operation_id":"getLegacyById","kind":"api","method":"GET","path":"/legacy/{id}","host":"shop.example.com","repository":"legacy","tags":["legacy","api","unreviewed"],"auth":[],"wstg":[],"start_here":false,"source":"noir"},
+  {"operation_id":"screenKeys","kind":"screen","method":"GET","path":"/settings/keys","host":"shop.example.com","repository":"web","tags":["storefront","screen"],"auth":["session"],"wstg":[],"start_here":false,"source":"claude-code"},
+  {"operation_id":"callToken","kind":"api","method":"GET","path":"/token-check","host":"shop.example.com","repository":"web","tags":["storefront","api"],"auth":["web_token"],"wstg":[],"start_here":true,"source":"claude-code"},
+  {"operation_id":"wsLegacyWs","kind":"websocket","method":"","path":"/legacy/ws","host":"shop.example.com","repository":"legacy","tags":["legacy","websocket","unreviewed"],"auth":[],"wstg":[],"start_here":false,"source":"noir"},
+  {"operation_id":"notices","kind":"websocket","method":"","path":"/ws/notices","host":"api.shop.example.com","repository":"shop-api","tags":["shop api","websocket"],"auth":["session"],"wstg":[],"start_here":false,"source":"claude-code"}
+ ]
+}

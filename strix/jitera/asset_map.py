@@ -3,9 +3,11 @@
 ``JITERA_PENTEST_ASSET_FILE`` names an OpenAPI 3.1 file of the target's entry
 points: every API, screen and webhook receiver, one operation each, whose
 ``operationId`` is that entry point's name everywhere in the test. An AsyncAPI
-3.0 file of its websocket channels may sit beside it (``asyncapi.yaml``). The
-AI Controller builds both before the test starts (its asset step), so the
-scan does not map the code itself.
+3.0 file of its websocket channels may sit beside it (``asyncapi.yaml``): a
+channel is named by its key under ``channels``, as the AI Controller's asset
+list names it, and ``<channel>_<action>`` (the id of an AsyncAPI operation on
+it) is taken for that name. The AI Controller builds both before the test
+starts (its asset step), so the scan does not map the code itself.
 
 Under the Jitera profile a coverage row's ``surface`` is then an operationId
 from the list, or, for anything the run reached that the list does not hold,
@@ -19,7 +21,7 @@ import difflib
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -65,6 +67,20 @@ class Operation:
 class AssetMap:
     path: Path
     operations: dict[str, Operation]
+    # Other names of an operation: a websocket channel's AsyncAPI operation ids.
+    aliases: dict[str, str] = field(default_factory=dict)
+
+    def name_of(self, text: str) -> str | None:
+        """The operationId ``text`` names: an operationId of the list or an alias of
+        one, in any case when only one matches; ``None`` for anything else."""
+        if text in self.operations:
+            return text
+        if text in self.aliases:
+            return self.aliases[text]
+        folded = text.lower()
+        named = {operation_id for operation_id in self.operations if operation_id.lower() == folded}
+        named |= {target for alias, target in self.aliases.items() if alias.lower() == folded}
+        return named.pop() if len(named) == 1 else None
 
     def find_path(self, method: str, target: str) -> list[Operation]:
         """The operations a reached ``[method] path-or-URL`` is, best first."""
@@ -157,10 +173,18 @@ def _openapi_operations(document: dict[str, Any]) -> dict[str, Operation]:
     return operations
 
 
-def _asyncapi_operations(document: dict[str, Any]) -> dict[str, Operation]:
-    channels = document.get("channels")
-    channels = channels if isinstance(channels, dict) else {}
-    operations: dict[str, Operation] = {}
+def _asyncapi_channels(document: dict[str, Any]) -> tuple[dict[str, Operation], dict[str, str]]:
+    """Each websocket channel, keyed by its ``channels`` key, and the other names
+    of each: ``<channel>_send``, ``<channel>_receive`` and the id of every
+    AsyncAPI operation on it."""
+    raw_channels = document.get("channels")
+    channels: dict[str, Operation] = {}
+    aliases: dict[str, str] = {}
+    for name, channel in (raw_channels if isinstance(raw_channels, dict) else {}).items():
+        address = channel.get("address") if isinstance(channel, dict) else None
+        if isinstance(name, str) and name and isinstance(address, str) and address:
+            channels[name] = Operation(name, "", address, ())
+            aliases.update({f"{name}_{action}": name for action in ("send", "receive")})
     raw = document.get("operations")
     for operation_id, operation in (raw if isinstance(raw, dict) else {}).items():
         if not isinstance(operation_id, str) or not isinstance(operation, dict):
@@ -168,11 +192,9 @@ def _asyncapi_operations(document: dict[str, Any]) -> dict[str, Operation]:
         ref = operation.get("channel")
         ref = ref.get("$ref") if isinstance(ref, dict) else None
         name = ref.rsplit("/", 1)[-1] if isinstance(ref, str) else ""
-        channel = channels.get(name)
-        address = channel.get("address") if isinstance(channel, dict) else None
-        if isinstance(address, str) and address:
-            operations[operation_id] = Operation(operation_id, "", address, ())
-    return operations
+        if name in channels:
+            aliases[operation_id] = name
+    return channels, aliases
 
 
 @lru_cache(maxsize=4)
@@ -184,14 +206,21 @@ def _load(path: str, _mtime_ns: int, _size: int) -> AssetMap | None:
         )
         return None
     operations = _openapi_operations(document)
+    aliases: dict[str, str] = {}
     sibling = Path(path).with_name(ASYNCAPI_FILE_NAME)
     if sibling.is_file():
-        channels = _read_yaml(sibling)
-        if channels is not None:
-            for operation_id, operation in _asyncapi_operations(channels).items():
-                operations.setdefault(operation_id, operation)
+        asyncapi = _read_yaml(sibling)
+        if asyncapi is not None:
+            channels, channel_aliases = _asyncapi_channels(asyncapi)
+            for name, channel in channels.items():
+                operations.setdefault(name, channel)
+            aliases = {
+                alias: name
+                for alias, name in channel_aliases.items()
+                if alias not in operations and operations[name] is channels[name]
+            }
     logger.info("asset list %s: %d operation(s)", path, len(operations))
-    return AssetMap(Path(path), operations)
+    return AssetMap(Path(path), operations, aliases)
 
 
 def asset_file() -> Path | None:
@@ -237,9 +266,9 @@ def surface_key(assets: AssetMap, surface: str) -> tuple[str, str | None]:
     """The surface a coverage row is keyed by when the scan has an asset list,
     or the error that refuses it."""
     text = surface.strip()
-    folded = [op for op in assets.operations if op.lower() == text.lower()]
-    if text in assets.operations or len(folded) == 1:
-        return text if text in assets.operations else folded[0], None
+    named = assets.name_of(text)
+    if named is not None:
+        return named, None
     reached = _REACHED.match(text)
     if reached:
         method = (reached.group("method") or "").upper()

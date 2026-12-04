@@ -1,0 +1,207 @@
+Title: Add tests/jitera/testdata/asset_list/openapi.yaml
+Why: Jitera code with no upstream version
+Upstream-PR: none
+
+diff --git a/tests/jitera/testdata/asset_list/openapi.yaml b/tests/jitera/testdata/asset_list/openapi.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3622c603fdbfd583b70d45de2a47b657ab1804d
+--- /dev/null
++++ b/tests/jitera/testdata/asset_list/openapi.yaml
+@@ -0,0 +1,197 @@
++openapi: "3.1.0"
++info:
++  title: shop.example.com
++  version: "shop-api@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, web@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, authkit@cccccccccccccccccccccccccccccccccccccccc, legacy@dddddddddddddddddddddddddddddddddddddddd, broken@eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
++servers:
++  - url: "https://shop.example.com"
++  - url: "https://api.shop.example.com"
++components:
++  securitySchemes:
++    admin:
++      type: apiKey
++      description: "an organization admin"
++      in: cookie
++      name: sid
++    session:
++      type: apiKey
++      description: "signed-in customer; browser session"
++      in: cookie
++      name: sid
++    token:
++      type: http
++      scheme: bearer
++    web_token:
++      type: apiKey
++      in: header
++      name: X-Token
++paths:
++  "/admin/users":
++    get:
++      operationId: listUsers
++      summary: "GET /admin/users"
++      tags: ["shop api", api]
++      servers:
++        - url: "https://api.shop.example.com"
++      security:
++        - admin: []
++      responses:
++        default:
++          description: "Any response"
++  "/api/auth/login":
++    post:
++      operationId: signIn
++      summary: "POST /api/auth/login"
++      tags: ["shop api", api]
++      servers:
++        - url: "https://api.shop.example.com"
++      security: []
++      responses:
++        default:
++          description: "Any response"
++      x-wstg: [WSTG-ATHN-03]
++  "/api/keys/{id}":
++    get:
++      operationId: getKey
++      summary: "GET /api/keys/{id}"
++      tags: ["shop api", api]
++      servers:
++        - url: "https://api.shop.example.com"
++      security:
++        - session: []
++      parameters:
++        - name: id
++          in: path
++          required: true
++          description: "key of a team; crosses the team boundary"
++          schema:
++            type: string
++      responses:
++        default:
++          description: "Any response"
++      x-wstg: [WSTG-ATHZ-04, WSTG-ATHZ-02]
++      x-cwe: [CWE-639]
++      x-data: [credentials]
++    delete:
++      operationId: deleteKey
++      summary: "DELETE /api/keys/{keyId}"
++      tags: ["shop api", api]
++      servers:
++        - url: "https://api.shop.example.com"
++      security:
++        - session: []
++          token: []
++      parameters:
++        - name: id
++          in: path
++          required: true
++          schema:
++            type: string
++      responses:
++        default:
++          description: "Any response"
++  "/api/me/avatar":
++    post:
++      operationId: uploadAvatar
++      summary: "POST /api/me/avatar"
++      tags: ["shop api", api]
++      servers:
++        - url: "https://api.shop.example.com"
++      security:
++        - session: []
++      requestBody:
++        content:
++          multipart/form-data:
++            schema:
++              type: object
++              properties:
++                file:
++                  type: string
++                  format: binary
++      responses:
++        default:
++          description: "Any response"
++  "/healthz":
++    get:
++      operationId: health
++      summary: "GET /healthz"
++      tags: ["shop api", api]
++      servers:
++        - url: "https://api.shop.example.com"
++      security: []
++      responses:
++        default:
++          description: "Any response"
++  "/hooks/stripe":
++    post:
++      operationId: stripeHook
++      summary: "POST /hooks/stripe"
++      tags: ["shop api", webhook]
++      servers:
++        - url: "https://api.shop.example.com"
++      security: []
++      responses:
++        default:
++          description: "Any response"
++  "/internal/debug":
++    get:
++      operationId: getInternalDebug
++      summary: "Not reviewed: found by OWASP Noir in internal/debug.go"
++      tags: [shop-api, api, unreviewed]
++      servers:
++        - url: "https://shop.example.com"
++      responses:
++        default:
++          description: "Any response"
++  "/keys":
++    get:
++      operationId: web_getKey
++      summary: "GET /keys"
++      tags: [storefront, api]
++      servers:
++        - url: "https://shop.example.com"
++      responses:
++        default:
++          description: "Any response"
++  "/legacy/{id}":
++    get:
++      operationId: getLegacyById
++      summary: "Not reviewed: found by OWASP Noir"
++      tags: [legacy, api, unreviewed]
++      servers:
++        - url: "https://shop.example.com"
++      parameters:
++        - name: id
++          in: path
++          required: true
++          schema:
++            type: string
++      responses:
++        default:
++          description: "Any response"
++  "/settings/keys":
++    get:
++      operationId: screenKeys
++      summary: "GET /settings/keys"
++      tags: [storefront, screen]
++      servers:
++        - url: "https://shop.example.com"
++      security:
++        - session: []
++      responses:
++        "200":
++          description: "The page"
++          content:
++            text/html: {}
++      x-calls: [deleteKey, getKey, web_getKey]
++  "/token-check":
++    get:
++      operationId: callToken
++      summary: "GET /token-check"
++      tags: [storefront, api]
++      servers:
++        - url: "https://shop.example.com"
++      security:
++        - web_token: []
++      responses:
++        default:
++          description: "Any response"

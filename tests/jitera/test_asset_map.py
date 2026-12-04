@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -17,59 +19,19 @@ from strix.tools.coverage.tools import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
     from strix.jitera.asset_map import AssetMap
 
 
-# The shape the AI Controller's asset step writes (resources/assets/).
-_OPENAPI = """\
-openapi: "3.1.0"
-info: {title: shop.example.com, version: "shop-api@abc"}
-servers:
-  - url: "https://shop.example.com"
-  - url: "https://api.shop.example.com"
-components:
-  securitySchemes:
-    session: {type: apiKey, in: cookie, name: sid, description: "signed-in customer"}
-paths:
-  "/api/keys/{id}":
-    get:
-      operationId: getKey
-      tags: ["shop api", api]
-      servers: [{url: "https://api.shop.example.com"}]
-      security: [{session: []}]
-      x-wstg: [WSTG-ATHZ-04]
-    delete:
-      operationId: deleteKey
-      servers: [{url: "https://api.shop.example.com"}]
-  "/settings/keys":
-    get:
-      operationId: screenKeys
-      tags: [storefront, screen]
-  "/hooks/stripe":
-    post:
-      operationId: stripeHook
-"""
-_ASYNCAPI = """\
-asyncapi: "3.0.0"
-channels:
-  notices:
-    address: "/ws/notices"
-operations:
-  notices_send:
-    action: send
-    channel: {"$ref": "#/channels/notices"}
-"""
+# The asset list of the AI Controller's own template tests, as its asset step
+# writes it (deploy/secharness/agent/assets/testdata/ in the AI Controller at
+# 59fd96b7f3): openapi.yaml, asyncapi.yaml and the canonical asset-list.json.
+TESTDATA = Path(__file__).parent / "testdata" / "asset_list"
 
 
 @pytest.fixture
-def assets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AssetMap:
-    folder = tmp_path / "assets"
-    folder.mkdir()
-    (folder / "openapi.yaml").write_text(_OPENAPI, encoding="utf-8")
-    (folder / "asyncapi.yaml").write_text(_ASYNCAPI, encoding="utf-8")
-    monkeypatch.setenv(ASSET_FILE_VAR, str(folder / "openapi.yaml"))
+def assets(monkeypatch: pytest.MonkeyPatch) -> AssetMap:
+    monkeypatch.setenv(ASSET_FILE_VAR, str(TESTDATA / "openapi.yaml"))
     loaded = load_asset_map()
     assert loaded is not None
     return loaded
@@ -116,16 +78,30 @@ def test_no_asset_file_no_asset_list(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_the_list_holds_every_operation_and_channel(assets: AssetMap) -> None:
-    assert set(assets.operations) == {
-        "getKey",
-        "deleteKey",
-        "screenKeys",
-        "stripeHook",
-        "notices_send",
-    }
+    listed = json.loads((TESTDATA / "asset-list.json").read_text(encoding="utf-8"))
+    names = {operation["operation_id"] for operation in listed["operations"]}
+
+    # Named as the asset list names them. OpenAPI holds one operation per path and
+    # method, so web_health (GET /healthz on a second host) is in the JSON list only.
+    assert set(assets.operations) == names - {"web_health"}
     assert assets.operations["getKey"].hosts == ("api.shop.example.com",)
-    assert assets.operations["screenKeys"].hosts == ("shop.example.com", "api.shop.example.com")
-    assert assets.operations["notices_send"].path == "/ws/notices"
+    assert assets.operations["screenKeys"].hosts == ("shop.example.com",)
+    assert assets.operations["notices"].path == "/ws/notices"
+    assert assets.operations["wsLegacyWs"].path == "/legacy/ws"
+
+
+@pytest.mark.parametrize(
+    ("surface", "channel"),
+    [
+        ("notices", "notices"),
+        ("notices_send", "notices"),
+        ("NOTICES_SEND", "notices"),
+        ("notices_receive", "notices"),
+        ("wsLegacyWs_receive", "wsLegacyWs"),
+    ],
+)
+def test_a_channel_is_named_by_its_channel_id(assets: AssetMap, surface: str, channel: str) -> None:
+    assert surface_key(assets, surface) == (channel, None)
 
 
 @pytest.mark.parametrize(("surface", "key"), [("getKey", "getKey"), (" getkey ", "getKey")])
@@ -184,13 +160,18 @@ def test_words_are_refused_with_the_closest_operations(assets: AssetMap) -> None
 def test_coverage_rows_use_the_lists_names() -> None:
     assert _record("getKey")["success"] is True
     refused = _record("GET /api/keys/2", risk_area="WSTG-ATHZ-02")
-    assert _record("GET /internal/debug", risk_area="WSTG-CONF-05")["success"] is True
+    assert _record("GET /internal/metrics", risk_area="WSTG-CONF-05")["success"] is True
+    assert _record("notices_send", risk_area="WSTG-CLNT-10")["success"] is True
+    refused_channel = _record("wss://api.shop.example.com/ws/notices", risk_area="WSTG-ATHZ-02")
 
     assert refused["success"] is False
     assert "surface='getKey'" in refused["errors"][0]
+    assert refused_channel["success"] is False
+    assert "surface='notices'" in refused_channel["errors"][0]
     assert [entry["surface"] for entry in get_coverage_entries()] == [
         "getKey",
-        "GET /internal/debug",
+        "GET /internal/metrics",
+        "notices",
     ]
 
 
