@@ -27,6 +27,8 @@ from typing import Any
 
 from agents import RunContextWrapper, function_tool
 
+from strix.jitera.coverage_keys import coverage_keys  # Jitera fork
+
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +202,9 @@ def _record_impl(
     normalized, errors = _validate(
         surface=surface, risk_area=risk_area, outcome=outcome, evidence=evidence
     )
+    # Jitera fork: a row is keyed by a WSTG test id (strix/jitera/coverage_keys.py).
+    surface, risk_area, key_errors = coverage_keys(surface, risk_area)
+    errors.extend(key_errors)
     if errors:
         return {"success": False, "error": "Validation failed", "errors": errors}
 
@@ -426,9 +431,12 @@ async def record_coverage(
         surface: What you reviewed — an endpoint, route, parameter,
             file, component, or host (e.g. ``"POST /api/orders/{id}"``,
             ``"src/auth/session.py"``, ``"admin dashboard"``).
-        risk_area: What you were testing it for (e.g. ``"IDOR /
-            object-level authorization"``, ``"SQL injection"``,
-            ``"SSRF"``).
+        risk_area: The OWASP WSTG 4.2 test you ran on the surface, by
+            its id (e.g. ``"WSTG-ATHZ-04"`` for insecure direct object
+            references, ``"WSTG-INPV-05"`` for SQL injection,
+            ``"WSTG-INPV-19"`` for SSRF). One row per test: a surface
+            tested for two risks is two rows. Words instead of an id
+            are refused with the closest tests.
         outcome: One of ``reported`` / ``no_issue_found`` /
             ``ruled_out`` / ``not_applicable`` / ``needs_follow_up``.
         evidence: How you know. Required for ``ruled_out``,
