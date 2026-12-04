@@ -13,6 +13,9 @@ Under the Jitera profile a coverage row's ``surface`` is then an operationId
 from the list, or, for anything the run reached that the list does not hold,
 its own method and path, URL or host. A path the list does hold is refused
 with the operationId to use, so one entry point never shows under two names.
+A bare host is taken only when it is the target's: a host of the list's
+servers or title (the target), one of the scan's targets, or a subdomain of
+one; a dotted word such as ``session.py`` is not a host.
 """
 
 from __future__ import annotations
@@ -24,10 +27,14 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import yaml
+
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 
 logger = logging.getLogger(__name__)
@@ -69,6 +76,14 @@ class AssetMap:
     operations: dict[str, Operation]
     # Other names of an operation: a websocket channel's AsyncAPI operation ids.
     aliases: dict[str, str] = field(default_factory=dict)
+    # The target's hosts the list names: its servers' hosts and its title.
+    hosts: frozenset[str] = frozenset()
+
+    def is_target_host(self, host: str, targets: Collection[str] = ()) -> bool:
+        """Whether a bare ``host[:port]`` is the target's: a host of the list or one
+        of the scan's ``targets``, or a subdomain of one."""
+        name = host.split(":", 1)[0].rstrip(".").lower()
+        return any(name == known or name.endswith(f".{known}") for known in (*self.hosts, *targets))
 
     def name_of(self, text: str) -> str | None:
         """The operationId ``text`` names: an operationId of the list or an alias of
@@ -207,10 +222,21 @@ def _load(path: str, _mtime_ns: int, _size: int) -> AssetMap | None:
         return None
     operations = _openapi_operations(document)
     aliases: dict[str, str] = {}
+    hosts = {host for operation in operations.values() for host in operation.hosts}
+    hosts.update(_hosts(document.get("servers")))
+    info = document.get("info")
+    title = info.get("title") if isinstance(info, dict) else None
+    if isinstance(title, str) and _HOST.match(title.strip()):
+        hosts.add(title.strip().split(":", 1)[0].lower())
     sibling = Path(path).with_name(ASYNCAPI_FILE_NAME)
     if sibling.is_file():
         asyncapi = _read_yaml(sibling)
         if asyncapi is not None:
+            servers = asyncapi.get("servers")
+            for server in (servers if isinstance(servers, dict) else {}).values():
+                host = server.get("host") if isinstance(server, dict) else None
+                if isinstance(host, str) and host:
+                    hosts.add(host.split(":", 1)[0].lower())
             channels, channel_aliases = _asyncapi_channels(asyncapi)
             for name, channel in channels.items():
                 operations.setdefault(name, channel)
@@ -220,7 +246,7 @@ def _load(path: str, _mtime_ns: int, _size: int) -> AssetMap | None:
                 if alias not in operations and operations[name] is channels[name]
             }
     logger.info("asset list %s: %d operation(s)", path, len(operations))
-    return AssetMap(Path(path), operations, aliases)
+    return AssetMap(Path(path), operations, aliases, frozenset(hosts))
 
 
 def asset_file() -> Path | None:
@@ -262,9 +288,11 @@ def _listed_error(assets: AssetMap, text: str, method: str, target: str) -> str 
     )
 
 
-def surface_key(assets: AssetMap, surface: str) -> tuple[str, str | None]:
+def surface_key(
+    assets: AssetMap, surface: str, targets: Collection[str] = ()
+) -> tuple[str, str | None]:
     """The surface a coverage row is keyed by when the scan has an asset list,
-    or the error that refuses it."""
+    or the error that refuses it. ``targets`` are the hosts of the scan's targets."""
     text = surface.strip()
     named = assets.name_of(text)
     if named is not None:
@@ -273,13 +301,20 @@ def surface_key(assets: AssetMap, surface: str) -> tuple[str, str | None]:
     if reached:
         method = (reached.group("method") or "").upper()
         return text, _listed_error(assets, text, method, reached.group("target"))
-    if _HOST.match(text):
+    host_like = _HOST.match(text) is not None
+    if host_like and assets.is_target_host(text, targets):
         return text, None
     closest = assets.closest(text)
     hint = f" The closest operations: {', '.join(op.label for op in closest)}." if closest else ""
+    if host_like:
+        known = sorted({*assets.hosts, *targets})[:CLOSEST_LIMIT]
+        hint = (
+            f" As a host it is not the target's ({', '.join(known) or 'none known'}) nor a "
+            f"subdomain of one.{hint}"
+        )
     return text, (
         f"surface {text!r} is neither an operationId of the asset list "
         f"({assets.path.name}) nor something the run reached. Name an operation by its "
         "operationId, or anything the list does not hold by its method and path (or URL, or "
-        f"host).{hint}"
+        f"host of the target).{hint}"
     )

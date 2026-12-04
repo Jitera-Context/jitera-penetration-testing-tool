@@ -10,6 +10,7 @@ import pytest
 
 from strix.jitera import brand
 from strix.jitera.asset_map import ASSET_FILE_VAR, asset_file, load_asset_map, surface_key
+from strix.report.state import ReportState, set_global_report_state
 from strix.tools.coverage.tools import (
     _record_impl,
     get_coverage_entries,
@@ -148,6 +149,32 @@ def test_what_the_list_does_not_hold_keeps_its_own_name(assets: AssetMap, surfac
     assert surface_key(assets, surface) == (surface, None)
 
 
+@pytest.mark.parametrize(
+    "surface", ["shop.example.com", "API.shop.example.com", "admin.shop.example.com:8443"]
+)
+def test_a_host_of_the_target_is_a_surface(assets: AssetMap, surface: str) -> None:
+    # The list's servers and its title (the target) name its hosts.
+    assert assets.hosts == frozenset({"shop.example.com", "api.shop.example.com"})
+    assert surface_key(assets, surface) == (surface, None)
+
+
+@pytest.mark.parametrize("surface", ["session.py", "KeysController.show", "getKey.v2"])
+def test_a_dotted_word_is_not_a_host(assets: AssetMap, surface: str) -> None:
+    key, error = surface_key(assets, surface)
+
+    assert key == surface
+    assert error is not None
+    assert "not the target's (api.shop.example.com, shop.example.com)" in error
+
+
+def test_a_host_of_the_scans_targets_is_a_surface(assets: AssetMap) -> None:
+    assert surface_key(assets, "cdn.other.example.net")[1] is not None
+    assert surface_key(assets, "cdn.other.example.net", ("other.example.net",)) == (
+        "cdn.other.example.net",
+        None,
+    )
+
+
 def test_words_are_refused_with_the_closest_operations(assets: AssetMap) -> None:
     key, error = surface_key(assets, "keys settings page")
 
@@ -173,6 +200,27 @@ def test_coverage_rows_use_the_lists_names() -> None:
         "GET /internal/metrics",
         "notices",
     ]
+
+
+@pytest.mark.usefixtures("assets", "jitera")
+def test_a_row_takes_a_host_of_the_scans_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    state = ReportState(run_name="test-run")
+    state.set_scan_config(
+        {
+            "targets": [
+                {"type": "web_application", "details": {"target_url": "https://other.example.net/"}}
+            ]
+        }
+    )
+    set_global_report_state(state)
+    try:
+        assert _record("cdn.other.example.net", risk_area="WSTG-CONF-10")["success"] is True
+        assert _record("session.py", risk_area="WSTG-CONF-10")["success"] is False
+    finally:
+        set_global_report_state(None)
 
 
 @pytest.mark.usefixtures("assets")

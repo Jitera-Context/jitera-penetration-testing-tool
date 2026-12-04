@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/tests/jitera/test_asset_map.py b/tests/jitera/test_asset_map.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..52c504e8ba67a3516f3e6fa0a5e3cfdcbdcc5706
+index 0000000000000000000000000000000000000000..adfc6018d86424e6ded447af0644397ff1198b17
 --- /dev/null
 +++ b/tests/jitera/test_asset_map.py
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,230 @@
 +"""A coverage row names an entry point of the scan's asset list by its operationId."""
 +
 +from __future__ import annotations
@@ -20,6 +20,7 @@ index 0000000000000000000000000000000000000000..52c504e8ba67a3516f3e6fa0a5e3cfdc
 +
 +from strix.jitera import brand
 +from strix.jitera.asset_map import ASSET_FILE_VAR, asset_file, load_asset_map, surface_key
++from strix.report.state import ReportState, set_global_report_state
 +from strix.tools.coverage.tools import (
 +    _record_impl,
 +    get_coverage_entries,
@@ -158,6 +159,32 @@ index 0000000000000000000000000000000000000000..52c504e8ba67a3516f3e6fa0a5e3cfdc
 +    assert surface_key(assets, surface) == (surface, None)
 +
 +
++@pytest.mark.parametrize(
++    "surface", ["shop.example.com", "API.shop.example.com", "admin.shop.example.com:8443"]
++)
++def test_a_host_of_the_target_is_a_surface(assets: AssetMap, surface: str) -> None:
++    # The list's servers and its title (the target) name its hosts.
++    assert assets.hosts == frozenset({"shop.example.com", "api.shop.example.com"})
++    assert surface_key(assets, surface) == (surface, None)
++
++
++@pytest.mark.parametrize("surface", ["session.py", "KeysController.show", "getKey.v2"])
++def test_a_dotted_word_is_not_a_host(assets: AssetMap, surface: str) -> None:
++    key, error = surface_key(assets, surface)
++
++    assert key == surface
++    assert error is not None
++    assert "not the target's (api.shop.example.com, shop.example.com)" in error
++
++
++def test_a_host_of_the_scans_targets_is_a_surface(assets: AssetMap) -> None:
++    assert surface_key(assets, "cdn.other.example.net")[1] is not None
++    assert surface_key(assets, "cdn.other.example.net", ("other.example.net",)) == (
++        "cdn.other.example.net",
++        None,
++    )
++
++
 +def test_words_are_refused_with_the_closest_operations(assets: AssetMap) -> None:
 +    key, error = surface_key(assets, "keys settings page")
 +
@@ -183,6 +210,27 @@ index 0000000000000000000000000000000000000000..52c504e8ba67a3516f3e6fa0a5e3cfdc
 +        "GET /internal/metrics",
 +        "notices",
 +    ]
++
++
++@pytest.mark.usefixtures("assets", "jitera")
++def test_a_row_takes_a_host_of_the_scans_target(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    monkeypatch.chdir(tmp_path)
++    state = ReportState(run_name="test-run")
++    state.set_scan_config(
++        {
++            "targets": [
++                {"type": "web_application", "details": {"target_url": "https://other.example.net/"}}
++            ]
++        }
++    )
++    set_global_report_state(state)
++    try:
++        assert _record("cdn.other.example.net", risk_area="WSTG-CONF-10")["success"] is True
++        assert _record("session.py", risk_area="WSTG-CONF-10")["success"] is False
++    finally:
++        set_global_report_state(None)
 +
 +
 +@pytest.mark.usefixtures("assets")

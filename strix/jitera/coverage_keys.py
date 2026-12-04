@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 import itertools
 import re
+from urllib.parse import urlsplit
 
 from strix.jitera import brand
 from strix.jitera.asset_map import load_asset_map, surface_key
@@ -124,6 +125,27 @@ def risk_area_key(risk_area: str) -> tuple[str, str | None]:
     )
 
 
+def _target_hosts() -> tuple[str, ...]:
+    """The hosts of the scan's own targets: its URLs, its IP addresses and its API
+    specifications' base URLs."""
+    # Imported here like the phrasings below: the report package loads the report
+    # state, and the coverage tool imports this module.
+    from strix.core.inputs import build_scope_context  # noqa: PLC0415
+    from strix.report.state import get_global_report_state  # noqa: PLC0415
+
+    config = getattr(get_global_report_state(), "scan_config", None)
+    if not isinstance(config, dict):
+        return ()
+    hosts: list[str] = []
+    for target in build_scope_context(config)["authorized_targets"]:
+        value = str(target["value"]).strip()
+        if target["type"] in {"web_application", "ip_address"} and value:
+            host = urlsplit(value if "://" in value else f"//{value}").hostname
+            if host:
+                hosts.append(host)
+    return tuple(hosts)
+
+
 def coverage_keys(surface: str, risk_area: str) -> tuple[str, str, list[str]]:
     """The ``surface`` and ``risk_area`` a coverage row is keyed by, and the
     errors that refuse them. Under upstream's profile both pass unchanged."""
@@ -132,7 +154,7 @@ def coverage_keys(surface: str, risk_area: str) -> tuple[str, str, list[str]]:
     errors: list[str] = []
     assets = load_asset_map() if surface.strip() else None
     if assets is not None:
-        surface, surface_error = surface_key(assets, surface)
+        surface, surface_error = surface_key(assets, surface, _target_hosts())
         if surface_error:
             errors.append(surface_error)
     if risk_area.strip():
