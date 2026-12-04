@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from strix.jitera import brand
-from strix.jitera.asset_map import ASSET_FILE_VAR, asset_file, load_asset_map, surface_key
+from strix.jitera.asset_map import (
+    ASSET_FILE_VAR,
+    AssetMap,
+    Operation,
+    asset_file,
+    load_asset_map,
+    surface_key,
+)
 from strix.report.state import ReportState, set_global_report_state
 from strix.tools.coverage.tools import (
     _record_impl,
@@ -20,8 +28,6 @@ from strix.tools.coverage.tools import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-    from strix.jitera.asset_map import AssetMap
 
 
 # The asset list of the AI Controller's own template tests, as its asset step
@@ -173,6 +179,33 @@ def test_a_host_of_the_scans_targets_is_a_surface(assets: AssetMap) -> None:
         "cdn.other.example.net",
         None,
     )
+
+
+def test_a_path_is_found_among_20000_operations_without_rescanning_them() -> None:
+    # The asset list's bound. Each path's template is built once with the list,
+    # not per lookup (an LRU cache smaller than the path count recompiled them all).
+    operations = {
+        f"op{i}": Operation(
+            f"op{i}",
+            "GET" if i % 2 else "POST",
+            f"/api/res{i // 2}/{{id}}/items/{{itemId}}" if i // 2 % 2 == 0 else f"/api/res{i // 2}",
+            ("api.shop.example.com",),
+        )
+        for i in range(20_000)
+    }
+    assets = AssetMap(Path("openapi.yaml"), operations)
+    started = time.perf_counter()
+
+    for _ in range(50):
+        assert surface_key(assets, "GET /api/unlisted/1")[1] is None
+        assert [op.operation_id for op in assets.find_path("GET", "/api/res4998/7/items/3")] == [
+            "op9997"
+        ]
+        assert [op.operation_id for op in assets.find_path("", "/api/res5001")] == [
+            "op10002",
+            "op10003",
+        ]
+    assert time.perf_counter() - started < 1.0
 
 
 def test_words_are_refused_with_the_closest_operations(assets: AssetMap) -> None:

@@ -4,22 +4,30 @@ Upstream-PR: none
 
 diff --git a/tests/jitera/test_asset_map.py b/tests/jitera/test_asset_map.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..adfc6018d86424e6ded447af0644397ff1198b17
+index 0000000000000000000000000000000000000000..66b28dd2abd5d88fc7517a2ece4c92d1878af1b2
 --- /dev/null
 +++ b/tests/jitera/test_asset_map.py
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,263 @@
 +"""A coverage row names an entry point of the scan's asset list by its operationId."""
 +
 +from __future__ import annotations
 +
 +import json
++import time
 +from pathlib import Path
 +from typing import TYPE_CHECKING, Any
 +
 +import pytest
 +
 +from strix.jitera import brand
-+from strix.jitera.asset_map import ASSET_FILE_VAR, asset_file, load_asset_map, surface_key
++from strix.jitera.asset_map import (
++    ASSET_FILE_VAR,
++    AssetMap,
++    Operation,
++    asset_file,
++    load_asset_map,
++    surface_key,
++)
 +from strix.report.state import ReportState, set_global_report_state
 +from strix.tools.coverage.tools import (
 +    _record_impl,
@@ -30,8 +38,6 @@ index 0000000000000000000000000000000000000000..adfc6018d86424e6ded447af0644397f
 +
 +if TYPE_CHECKING:
 +    from collections.abc import Iterator
-+
-+    from strix.jitera.asset_map import AssetMap
 +
 +
 +# The asset list of the AI Controller's own template tests, as its asset step
@@ -183,6 +189,33 @@ index 0000000000000000000000000000000000000000..adfc6018d86424e6ded447af0644397f
 +        "cdn.other.example.net",
 +        None,
 +    )
++
++
++def test_a_path_is_found_among_20000_operations_without_rescanning_them() -> None:
++    # The asset list's bound. Each path's template is built once with the list,
++    # not per lookup (an LRU cache smaller than the path count recompiled them all).
++    operations = {
++        f"op{i}": Operation(
++            f"op{i}",
++            "GET" if i % 2 else "POST",
++            f"/api/res{i // 2}/{{id}}/items/{{itemId}}" if i // 2 % 2 == 0 else f"/api/res{i // 2}",
++            ("api.shop.example.com",),
++        )
++        for i in range(20_000)
++    }
++    assets = AssetMap(Path("openapi.yaml"), operations)
++    started = time.perf_counter()
++
++    for _ in range(50):
++        assert surface_key(assets, "GET /api/unlisted/1")[1] is None
++        assert [op.operation_id for op in assets.find_path("GET", "/api/res4998/7/items/3")] == [
++            "op9997"
++        ]
++        assert [op.operation_id for op in assets.find_path("", "/api/res5001")] == [
++            "op10002",
++            "op10003",
++        ]
++    assert time.perf_counter() - started < 1.0
 +
 +
 +def test_words_are_refused_with_the_closest_operations(assets: AssetMap) -> None:

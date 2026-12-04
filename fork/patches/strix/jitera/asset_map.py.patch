@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/asset_map.py b/strix/jitera/asset_map.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..74db6ce982c03e531ff41e7f467c3e298d136093
+index 0000000000000000000000000000000000000000..8202f03e3d2e297078d3d9091ef68a69502384e9
 --- /dev/null
 +++ b/strix/jitera/asset_map.py
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,346 @@
 +"""The asset list a scan is given (Jitera fork).
 +
 +``JITERA_PENTEST_ASSET_FILE`` names an OpenAPI 3.1 file of the target's entry
@@ -63,6 +63,7 @@ index 0000000000000000000000000000000000000000..74db6ce982c03e531ff41e7f467c3e29
 +    re.IGNORECASE,
 +)
 +_HOST = re.compile(r"^(?=[^/\s]*\.)[A-Za-z0-9.-]+(?::\d{1,5})?$")
++_PARAMETER = re.compile(r"(\{[^}/]*\})")
 +
 +
 +@dataclass(frozen=True)
@@ -88,6 +89,27 @@ index 0000000000000000000000000000000000000000..74db6ce982c03e531ff41e7f467c3e29
 +    aliases: dict[str, str] = field(default_factory=dict)
 +    # The target's hosts the list names: its servers' hosts and its title.
 +    hosts: frozenset[str] = frozenset()
++    # The operations of each path, built once: a path without parameters by the
++    # path itself, a path template compiled once and kept with the others that
++    # have as many segments (find_path runs for every surface the run reached).
++    _literal: dict[str, list[Operation]] = field(init=False, repr=False, compare=False)
++    _templates: dict[int, list[tuple[re.Pattern[str], list[Operation]]]] = field(
++        init=False, repr=False, compare=False
++    )
++
++    def __post_init__(self) -> None:
++        by_path: dict[str, list[Operation]] = {}
++        for operation in self.operations.values():
++            by_path.setdefault(_trimmed(operation.path), []).append(operation)
++        literal: dict[str, list[Operation]] = {}
++        templates: dict[int, list[tuple[re.Pattern[str], list[Operation]]]] = {}
++        for path, operations in by_path.items():
++            if _PARAMETER.search(path):
++                templates.setdefault(path.count("/"), []).append((_template(path), operations))
++            else:
++                literal[path] = operations
++        object.__setattr__(self, "_literal", literal)
++        object.__setattr__(self, "_templates", templates)
 +
 +    def is_target_host(self, host: str, targets: Collection[str] = ()) -> bool:
 +        """Whether a bare ``host[:port]`` is the target's: a host of the list or one
@@ -111,18 +133,19 @@ index 0000000000000000000000000000000000000000..74db6ce982c03e531ff41e7f467c3e29
 +        """The operations a reached ``[method] path-or-URL`` is, best first."""
 +        parts = urlsplit(target)
 +        host = (parts.hostname or "").lower() if parts.scheme else ""
-+        path = (parts.path if parts.scheme else target.split("?", 1)[0].split("#", 1)[0]) or "/"
-+        if len(path) > 1:
-+            path = path.rstrip("/")
-+        found: list[Operation] = []
-+        for operation in self.operations.values():
-+            if method and operation.method and method != operation.method:
-+                continue
-+            if host and operation.hosts and host not in operation.hosts:
-+                continue
-+            if _template(operation.path).match(path):
-+                found.append(operation)
-+        return found
++        path = _trimmed(
++            (parts.path if parts.scheme else target.split("?", 1)[0].split("#", 1)[0]) or "/"
++        )
++        candidates = list(self._literal.get(path, ()))
++        for pattern, operations in self._templates.get(path.count("/"), ()):
++            if pattern.match(path):
++                candidates.extend(operations)
++        return [
++            operation
++            for operation in candidates
++            if not (method and operation.method and method != operation.method)
++            and not (host and operation.hosts and host not in operation.hosts)
++        ]
 +
 +    def closest(self, surface: str, limit: int = CLOSEST_LIMIT) -> list[Operation]:
 +        """The operations whose id, method and path share the most with ``surface``."""
@@ -145,14 +168,16 @@ index 0000000000000000000000000000000000000000..74db6ce982c03e531ff41e7f467c3e29
 +    return [word for word in re.findall(r"[a-z0-9]+", spaced.lower()) if len(word) > 1]
 +
 +
-+@lru_cache(maxsize=2048)
-+def _template(path: str) -> re.Pattern[str]:
-+    trimmed = path.rstrip("/") if len(path) > 1 else path
++def _trimmed(path: str) -> str:
++    return path.rstrip("/") if len(path) > 1 else path
++
++
++def _template(trimmed: str) -> re.Pattern[str]:
++    """A trimmed path template as a pattern: a parameter is one segment."""
 +    pattern = "".join(
-+        "[^/]+" if part.startswith("{") else re.escape(part)
-+        for part in re.split(r"(\{[^}/]*\})", trimmed)
++        "[^/]+" if part.startswith("{") else re.escape(part) for part in _PARAMETER.split(trimmed)
 +    )
-+    return re.compile(f"^{pattern}/?$")
++    return re.compile(f"^{pattern}$")
 +
 +
 +def _hosts(servers: Any) -> tuple[str, ...]:
@@ -222,7 +247,8 @@ index 0000000000000000000000000000000000000000..74db6ce982c03e531ff41e7f467c3e29
 +    return channels, aliases
 +
 +
-+@lru_cache(maxsize=4)
++# One version of the file is kept: an older one is never read again.
++@lru_cache(maxsize=1)
 +def _load(path: str, _mtime_ns: int, _size: int) -> AssetMap | None:
 +    document = _read_yaml(Path(path))
 +    if document is None or not str(document.get("openapi", "")).startswith("3"):

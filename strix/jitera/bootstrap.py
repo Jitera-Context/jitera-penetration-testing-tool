@@ -134,6 +134,16 @@ def register_extensions() -> None:
         register_agent_tools(*tools)
 
 
+def read_asset_list() -> None:
+    """Read the scan's asset list (``JITERA_PENTEST_ASSET_FILE``) now, before the
+    scan's event loop starts. At its 20,000-operation bound the file takes seconds
+    to parse, and the first agent prompt reads it: on the event loop that would
+    hold every agent. It is kept parsed while the file is unchanged."""
+    from strix.jitera.asset_map import load_asset_map
+
+    load_asset_map()
+
+
 def load_env_file() -> None:
     """Read our .env (see strix/jitera/dotenv.py). The real environment wins."""
     path = dotenv.default_env_file()
@@ -166,6 +176,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     install_user_agent()
     register_extensions()
+    read_asset_list()
 
     from strix.interface.main import main as strix_main
 

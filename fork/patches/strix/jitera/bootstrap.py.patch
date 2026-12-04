@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/bootstrap.py b/strix/jitera/bootstrap.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..5c7e7db38a7e89e4b20ec776c732bcf9fc57f795
+index 0000000000000000000000000000000000000000..61c040fd6d419bad1266ec5f0d77a6291d3862ee
 --- /dev/null
 +++ b/strix/jitera/bootstrap.py
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,183 @@
 +"""Entry point of the ``jitera-pentest`` command.
 +
 +Order matters: activate the Jitera brand and environment defaults first, then
@@ -144,6 +144,16 @@ index 0000000000000000000000000000000000000000..5c7e7db38a7e89e4b20ec776c732bcf9
 +        register_agent_tools(*tools)
 +
 +
++def read_asset_list() -> None:
++    """Read the scan's asset list (``JITERA_PENTEST_ASSET_FILE``) now, before the
++    scan's event loop starts. At its 20,000-operation bound the file takes seconds
++    to parse, and the first agent prompt reads it: on the event loop that would
++    hold every agent. It is kept parsed while the file is unchanged."""
++    from strix.jitera.asset_map import load_asset_map
++
++    load_asset_map()
++
++
 +def load_env_file() -> None:
 +    """Read our .env (see strix/jitera/dotenv.py). The real environment wins."""
 +    path = dotenv.default_env_file()
@@ -176,6 +186,7 @@ index 0000000000000000000000000000000000000000..5c7e7db38a7e89e4b20ec776c732bcf9
 +
 +    install_user_agent()
 +    register_extensions()
++    read_asset_list()
 +
 +    from strix.interface.main import main as strix_main
 +
