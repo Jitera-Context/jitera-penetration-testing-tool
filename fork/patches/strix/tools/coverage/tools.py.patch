@@ -3,7 +3,7 @@ Why: The AI Controller lays coverage out as the OWASP WSTG checklist per entry p
 Upstream-PR: none
 
 diff --git a/strix/tools/coverage/tools.py b/strix/tools/coverage/tools.py
-index 94c31fb987e3e2b965b28bde4f76b97b49368d05..c010c4f235e1831cf63b7a94cdf9adacc76d4f04 100644
+index 94c31fb987e3e2b965b28bde4f76b97b49368d05..b54e47ffc85f0b060ad21bfe8f3254b811672b37 100644
 --- a/strix/tools/coverage/tools.py
 +++ b/strix/tools/coverage/tools.py
 @@ -27,6 +27,8 @@ from typing import Any
@@ -26,7 +26,7 @@ index 94c31fb987e3e2b965b28bde4f76b97b49368d05..c010c4f235e1831cf63b7a94cdf9adac
      if errors:
          return {"success": False, "error": "Validation failed", "errors": errors}
  
-@@ -425,10 +431,18 @@ async def record_coverage(
+@@ -425,10 +431,20 @@ async def record_coverage(
      Args:
          surface: What you reviewed — an endpoint, route, parameter,
              file, component, or host (e.g. ``"POST /api/orders/{id}"``,
@@ -37,9 +37,11 @@ index 94c31fb987e3e2b965b28bde4f76b97b49368d05..c010c4f235e1831cf63b7a94cdf9adac
 +            ``"src/auth/session.py"``, ``"admin dashboard"``). When the
 +            scan has an asset list (an OpenAPI file of the target's
 +            entry points), name an entry point it lists by its
-+            ``operationId`` (e.g. ``"getApiKeys"``), and anything the run
++            ``operationId`` (e.g. ``"getApiKeys"``), anything the run
 +            reached that the list does not hold by its method and path,
-+            URL, or host.
++            URL, or host, and a check of the code alone (a secrets or
++            dependency pass, a finding in a file) by its repository file
++            (e.g. ``"shop-api/config/secrets.yml"``).
 +        risk_area: The OWASP WSTG 4.2 test you ran on the surface, by
 +            its id (e.g. ``"WSTG-ATHZ-04"`` for insecure direct object
 +            references, ``"WSTG-INPV-05"`` for SQL injection,

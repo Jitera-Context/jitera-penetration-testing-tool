@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/coverage_keys.py b/strix/jitera/coverage_keys.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..13968b6a62c835b3cef7f215d0e105e5950c1860
+index 0000000000000000000000000000000000000000..6c40abd90c75dc9aaceb964d59886be885c04b80
 --- /dev/null
 +++ b/strix/jitera/coverage_keys.py
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,165 @@
 +"""What a coverage row is keyed by (Jitera fork).
 +
 +Under the Jitera profile a row names the test it ran by its OWASP WSTG 4.2 id
@@ -17,7 +17,8 @@ index 0000000000000000000000000000000000000000..13968b6a62c835b3cef7f215d0e105e5
 +refused with the tests closest to what the agent wrote ("SQL injection" gets
 +WSTG-INPV-05 Testing for SQL Injection), so the next call can name one.
 +When the scan has an asset list (``strix.jitera.asset_map``), the surface is
-+one of its operationIds, or what the run reached that the list does not hold.
++one of its operationIds, what the run reached that the list does not hold, or
++the repository file a check of the code alone looked at.
 +
 +Upstream's profile keeps its free-text surfaces and risk areas.
 +"""

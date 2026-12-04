@@ -171,6 +171,28 @@ def test_a_dotted_word_is_not_a_host(assets: AssetMap, surface: str) -> None:
     assert key == surface
     assert error is not None
     assert "not the target's (api.shop.example.com, shop.example.com)" in error
+    assert "a check of the code alone by its repository file (<repository>/<path>)" in error
+
+
+@pytest.mark.parametrize(
+    "surface",
+    [
+        "shop-api/config/secrets.yml",
+        "./web/.env",
+        "legacy/app/models/user.rb:12-30",
+        "shop-api/.github/workflows/ci.yml",
+    ],
+)
+def test_a_repository_file_is_a_surface(assets: AssetMap, surface: str) -> None:
+    assert surface_key(assets, surface) == (surface, None)
+
+
+@pytest.mark.parametrize("surface", ["api/keys/9", "api.shop.example.com/api/keys/1"])
+def test_a_listed_path_is_not_taken_for_a_file(assets: AssetMap, surface: str) -> None:
+    _key, error = surface_key(assets, surface)
+
+    assert error is not None
+    assert "getKey (GET /api/keys/{id})" in error
 
 
 def test_a_host_of_the_scans_targets_is_a_surface(assets: AssetMap) -> None:

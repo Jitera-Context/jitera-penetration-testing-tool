@@ -15,7 +15,9 @@ its own method and path, URL or host. A path the list does hold is refused
 with the operationId to use, so one entry point never shows under two names.
 A bare host is taken only when it is the target's: a host of the list's
 servers or title (the target), one of the scan's targets, or a subdomain of
-one; a dotted word such as ``session.py`` is not a host.
+one; a dotted word such as ``session.py`` is not a host. A check of the code
+alone (a secrets or dependency pass, a finding in a file) is keyed by its
+repository file, ``<repository>/<path>``.
 """
 
 from __future__ import annotations
@@ -54,6 +56,11 @@ _REACHED = re.compile(
 )
 _HOST = re.compile(r"^(?=[^/\s]*\.)[A-Za-z0-9.-]+(?::\d{1,5})?$")
 _PARAMETER = re.compile(r"(\{[^}/]*\})")
+# A repository file: a relative path of at least two segments (the repository's
+# folder first), optionally with a line or a line range.
+_FILE = re.compile(
+    r"^(?!.*(?:^|/)\.\.(?:/|:|$))(?:\./)?(?:[\w.@+~-]+/)+[\w.@+~-]+(?::\d+(?:-\d+)?)?$"
+)
 
 
 @dataclass(frozen=True)
@@ -330,6 +337,8 @@ def surface_key(
     host_like = _HOST.match(text) is not None
     if host_like and assets.is_target_host(text, targets):
         return text, None
+    if _FILE.match(text):
+        return text, _file_error(assets, text, targets)
     closest = assets.closest(text)
     hint = f" The closest operations: {', '.join(op.label for op in closest)}." if closest else ""
     if host_like:
@@ -341,6 +350,17 @@ def surface_key(
     return text, (
         f"surface {text!r} is neither an operationId of the asset list "
         f"({assets.path.name}) nor something the run reached. Name an operation by its "
-        "operationId, or anything the list does not hold by its method and path (or URL, or "
-        f"host of the target).{hint}"
+        "operationId, anything the list does not hold by its method and path (or URL, or "
+        "host of the target), and a check of the code alone by its repository file "
+        f"(<repository>/<path>).{hint}"
     )
+
+
+def _file_error(assets: AssetMap, text: str, targets: Collection[str]) -> str | None:
+    """Why a repository-file-shaped surface is refused: it is a listed entry point
+    written without its leading slash, or a URL without its scheme. ``None`` for a
+    repository file."""
+    first = text.removeprefix("./").split("/", 1)[0]
+    if _HOST.match(first) and assets.is_target_host(first, targets):
+        return _listed_error(assets, text, "", f"https://{text}")
+    return _listed_error(assets, text, "", "/" + text.removeprefix("./").split(":", 1)[0])

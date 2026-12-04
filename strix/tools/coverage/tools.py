@@ -434,9 +434,11 @@ async def record_coverage(
             ``"src/auth/session.py"``, ``"admin dashboard"``). When the
             scan has an asset list (an OpenAPI file of the target's
             entry points), name an entry point it lists by its
-            ``operationId`` (e.g. ``"getApiKeys"``), and anything the run
+            ``operationId`` (e.g. ``"getApiKeys"``), anything the run
             reached that the list does not hold by its method and path,
-            URL, or host.
+            URL, or host, and a check of the code alone (a secrets or
+            dependency pass, a finding in a file) by its repository file
+            (e.g. ``"shop-api/config/secrets.yml"``).
         risk_area: The OWASP WSTG 4.2 test you ran on the surface, by
             its id (e.g. ``"WSTG-ATHZ-04"`` for insecure direct object
             references, ``"WSTG-INPV-05"`` for SQL injection,

@@ -7,7 +7,8 @@ Any spelling of an id is written as the guide writes it; anything else is
 refused with the tests closest to what the agent wrote ("SQL injection" gets
 WSTG-INPV-05 Testing for SQL Injection), so the next call can name one.
 When the scan has an asset list (``strix.jitera.asset_map``), the surface is
-one of its operationIds, or what the run reached that the list does not hold.
+one of its operationIds, what the run reached that the list does not hold, or
+the repository file a check of the code alone looked at.
 
 Upstream's profile keeps its free-text surfaces and risk areas.
 """
