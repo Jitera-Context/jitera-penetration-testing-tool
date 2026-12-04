@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/report_evidence.py b/strix/jitera/report_evidence.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..0ed19e0602f6c4c20de344e8dd3ff064466910d0
+index 0000000000000000000000000000000000000000..bba6380c5b93c1870fbe45daf416c1ea20ce331a
 --- /dev/null
 +++ b/strix/jitera/report_evidence.py
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,245 @@
 +"""Evidence a vulnerability report records that is not an HTTP exchange (Jitera fork).
 +
 +A finding is often proven by something other than a request and its response:
@@ -33,8 +33,9 @@ index 0000000000000000000000000000000000000000..0ed19e0602f6c4c20de344e8dd3ff064
 +
 +At most ``MAX_ITEMS`` items; each text is cut to its field's limit. Every text
 +is masked before it is kept: a credential-like value (a password, token, API
-+key, cookie or session after ``=`` or ``:``, a bearer or basic credential, a
-+JWT, an AWS access key id, a private key block) becomes ``[masked N chars]``.
++key, cookie or session after ``=`` or ``:``, the credential of an Authorization
++header whatever its scheme, a bearer or basic credential, a JWT, an AWS access
++key id, a private key block) becomes ``[masked N chars]``.
 +"""
 +
 +from __future__ import annotations
@@ -84,12 +85,26 @@ index 0000000000000000000000000000000000000000..0ed19e0602f6c4c20de344e8dd3ff064
 +    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
 +    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
 +)
++# An Authorization (or Proxy-Authorization) header's value is "scheme? credential":
++# the scheme stays and the credential after it is masked, whatever the scheme
++# (Bearer, Token, ApiKey, SSWS, ...). A credential of name=value parameters
++# (Digest, AWS4-HMAC-SHA256) is masked whole. A value of one word is the
++# credential; a scheme word is never taken for it, even once its credential is masked.
++_AUTH_PARAM = r"[A-Za-z0-9_-]+=(?:\\?\"(?:[^\"\\\n]|\\[^\"\n])*\\?\"|[^\s,\"']+)"
++_AUTHORIZATION = re.compile(
++    r"(?i)((?<![A-Za-z0-9])authorization[\"']?\s*[:=]\s*[\"']?)"
++    r"(?:([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)([ \t]+)(?!\[masked)"
++    rf"({_AUTH_PARAM}(?:\s*,\s*{_AUTH_PARAM})*|[^\s\"',;]+)"
++    r"|(?!\[masked)([^\s\"',;]{4,})(?![^\s\"',;]|[ \t]+\[masked))"
++)
 +# A bearer or basic credential: the scheme stays.
 +_SCHEME_CREDENTIAL = re.compile(r"(?i)\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=-]{8,})")
-+# The value after a credential-like name and = or : (DB_PASSWORD=..., "token": "...").
++# The value after a credential-like name and = or : (DB_PASSWORD=..., "token": "...",
++# MYSQL_PWD=..., DB_PASS=..., "pass": "...").
 +_CREDENTIAL_VALUE = re.compile(
-+    r"(?i)([A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|"
-+    r"private[_-]?key|authorization|cookie|session[_-]?id)[\"']?\s*[:=]\s*[\"']?)"
++    r"(?i)((?:[A-Za-z0-9_-]*(?:password|passwd|passphrase|secret(?:[_-]?key(?:[_-]?base)?)?|"
++    r"token|api[_-]?key|access[_-]?key|private[_-]?key|cookie|session[_-]?id|[_-](?:pass|pwd))"
++    r"|(?<![A-Za-z0-9_-])pass)[\"']?\s*[:=]\s*[\"']?)"
 +    r"(?!(?:bearer|basic)\s)(?!\[masked)([^\s\"',;&]{4,})"
 +)
 +
@@ -98,8 +113,20 @@ index 0000000000000000000000000000000000000000..0ed19e0602f6c4c20de344e8dd3ff064
 +    return f"[masked {len(value)} chars]"
 +
 +
++def _mask_authorization(match: re.Match[str]) -> str:
++    name, scheme, space, credential, bare = match.groups()
++    if bare is not None:
++        return name + _masked(bare)
++    # A scheme is a name ("Token", "AWS4-HMAC-SHA256"); a word with digits and no
++    # hyphen is a credential with more text after it, so it is masked as well.
++    if len(scheme) > 24 or (any(c.isdigit() for c in scheme) and "-" not in scheme):
++        scheme = _masked(scheme)
++    return name + scheme + space + _masked(credential)
++
++
 +def mask_secrets(text: str) -> str:
 +    """``text`` with every credential-like value replaced by ``[masked N chars]``."""
++    text = _AUTHORIZATION.sub(_mask_authorization, text)
 +    for pattern in _SECRETS:
 +        text = pattern.sub(lambda m: _masked(m.group(0)), text)
 +    text = _SCHEME_CREDENTIAL.sub(lambda m: m.group(1) + m.group(2) + _masked(m.group(3)), text)

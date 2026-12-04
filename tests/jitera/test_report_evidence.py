@@ -95,6 +95,75 @@ def test_credentials_are_masked(text: str, masked: str) -> None:
     assert mask_secrets(text) == masked
 
 
+_HEX40 = "9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b"
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        (f"Authorization: Token {_HEX40}", "Authorization: Token [masked 40 chars]"),
+        (f"Authorization: ApiKey {_HEX40}", "Authorization: ApiKey [masked 40 chars]"),
+        (
+            "Authorization: SSWS 00QCjAl4MlV-WPXM-ABCDEFGHIJKLMNOPQ",
+            "Authorization: SSWS [masked 34 chars]",
+        ),
+        (
+            'Authorization: Digest username="admin", realm="api", '
+            'response="6629fae49393a05397450978507c4ef1"',
+            "Authorization: Digest [masked 74 chars]",
+        ),
+        (
+            '{"Authorization": "Digest username=\\"admin\\", response=\\"6629fae4\\""}',
+            '{"Authorization": "Digest [masked 41 chars]"}',
+        ),
+        (
+            "Authorization: AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/"
+            "s3/aws4_request, SignedHeaders=host;x-amz-date, Signature=fe5f80f77d5fa3beca038a24",
+            "Authorization: AWS4-HMAC-SHA256 [masked 133 chars]",
+        ),
+        (
+            f'curl -H "Authorization: Token {_HEX40}" https://app.example.com/api',
+            'curl -H "Authorization: Token [masked 40 chars]" https://app.example.com/api',
+        ),
+        (
+            "curl -H 'Proxy-Authorization: Basic dXNlcjpwYXNzd29yZA==' https://app.example.com/",
+            "curl -H 'Proxy-Authorization: Basic [masked 20 chars]' https://app.example.com/",
+        ),
+        (f"authorization: {_HEX40}", "authorization: [masked 40 chars]"),
+        # A word with digits is no scheme's name: masked with the word after it.
+        (
+            "Authorization: abc123def was sent",
+            "Authorization: [masked 9 chars] [masked 3 chars] sent",
+        ),
+        ("No Authorization header was sent", "No Authorization header was sent"),
+    ],
+)
+def test_an_authorization_credential_is_masked_whatever_its_scheme(text: str, masked: str) -> None:
+    assert mask_secrets(text) == masked
+    # Masked text stays as it is: a scheme word is never taken for the credential.
+    assert mask_secrets(masked) == masked
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("MYSQL_PWD=Sup3rS3cret!", "MYSQL_PWD=[masked 12 chars]"),
+        ("DB_PASS=Sup3rS3cret!", "DB_PASS=[masked 12 chars]"),
+        ("export REDIS-PASS='Sup3rS3cret!'", "export REDIS-PASS='[masked 12 chars]'"),
+        (
+            '{"user": "admin", "pass": "Sup3rS3cret!"}',
+            '{"user": "admin", "pass": "[masked 12 chars]"}',
+        ),
+        ("SECRET_KEY=django-insecure-abc123", "SECRET_KEY=[masked 22 chars]"),
+        ("secret_key_base: 4f2a9c0e1b7d", "secret_key_base: [masked 12 chars]"),
+        ("PWD=/workspace/app OLDPWD=/workspace", "PWD=/workspace/app OLDPWD=/workspace"),
+        ("bypass: true", "bypass: true"),
+    ],
+)
+def test_password_assignments_are_masked(text: str, masked: str) -> None:
+    assert mask_secrets(text) == masked
+
+
 def test_items_are_bounded() -> None:
     long_output = "x" * 10_000
     items, errors = normalize_evidence_items(
