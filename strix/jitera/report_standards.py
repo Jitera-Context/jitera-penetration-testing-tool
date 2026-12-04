@@ -143,6 +143,15 @@ _ASVS = re.compile(
 _WSTG = re.compile(r"^WSTG-(?:V\d+-)?([A-Z]{4})-(\d{2})$", re.IGNORECASE)
 
 
+def canonical_wstg(item: str) -> str | None:
+    """A WSTG 4.2 test id written as the guide writes it ("WSTG-ATHZ-04"), from
+    any case or a versioned spelling ("wstg-v42-athz-04"); ``None`` when it is
+    not the id of a test the guide defines."""
+    match = _WSTG.match(item.strip())
+    test = f"WSTG-{match.group(1).upper()}-{match.group(2)}" if match else None
+    return test if test in WSTG_TESTS else None
+
+
 def _items(raw: Any) -> list[str]:
     if raw is None:
         return []
@@ -173,9 +182,8 @@ def normalize_standards(asvs: Any, wstg: Any) -> tuple[list[str], list[str], lis
             requirements.append(requirement)
     tests: list[str] = []
     for i, item in enumerate(_items(wstg)):
-        match = _WSTG.match(item)
-        test = f"WSTG-{match.group(1).upper()}-{match.group(2)}" if match else None
-        if test not in WSTG_TESTS:
+        test = canonical_wstg(item)
+        if test is None:
             errors.append(
                 f"wstg[{i}]: {item!r} is not a test of the OWASP WSTG {WSTG_VERSION}"
                 ' - give its id, e.g. "WSTG-ATHZ-04", or omit it'
