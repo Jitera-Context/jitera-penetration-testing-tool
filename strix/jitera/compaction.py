@@ -17,6 +17,13 @@ its output, plus the tool results and messages added since; only when the
 provider reported no usage is the whole input counted. The budget is upstream
 compaction's (``strix.llm.compaction.maybe_compact``): the model's context
 window less the larger of the compaction buffer and its output limit.
+
+A compaction cannot always bring the context under the budget (the system
+prompt and tools alone can be past it on a small window). So after one, the
+first measured call sets the size the next check waits for: that size plus
+the kept tail. A compaction that failed holds the check off the same way. And
+a cycle compacts this way at most ``MAX_COMPACTIONS_PER_CYCLE`` times (each is
+a model call): past that, upstream's overflow recovery is left.
 """
 
 from __future__ import annotations
@@ -31,6 +38,11 @@ from strix.llm.context_budget import context_window, count_tokens, output_limit
 
 
 logger = logging.getLogger(__name__)
+
+# Per-call compactions a run cycle may make: one about every 25 turns of a
+# 500-turn cycle on a 128k-token model, and a bound on a context that cannot be
+# brought under its budget.
+MAX_COMPACTIONS_PER_CYCLE = 20
 
 
 class CompactionDueError(Exception):
@@ -51,22 +63,32 @@ class _Call:
     tokens: int | None = None  # the provider's count of that call: input plus output
 
 
-# Per agent: its last call, the agents whose cycle can compact (they run with a
-# session), and, after a compaction that failed, the size to wait for.
+@dataclass
+class _Cycle:
+    compactions: int = 0  # per-call compactions this run cycle tried
+
+
+# Per agent: its last call, the cycle of an agent that can compact (it runs with
+# a session), the size the next check waits for after a compaction, and the
+# agents just compacted, whose next measured call sets that size.
 _LAST: dict[str, _Call] = {}
-_ARMED: set[str] = set()
+_CYCLES: dict[str, _Cycle] = {}
 _HELD_UNTIL: dict[str, int] = {}
+_COMPACTED: set[str] = set()
 
 
 def reset() -> None:
     _LAST.clear()
-    _ARMED.clear()
+    _CYCLES.clear()
     _HELD_UNTIL.clear()
+    _COMPACTED.clear()
 
 
 def arm(agent_id: str) -> None:
-    """Let ``before_call`` stop this agent's calls: its cycle has a session to compact."""
-    _ARMED.add(agent_id)
+    """Let ``before_call`` stop this agent's calls: a run cycle with a session to
+    compact starts."""
+    _CYCLES[agent_id] = _Cycle()
+    _COMPACTED.discard(agent_id)
 
 
 def _budget(model: str) -> int:
@@ -114,10 +136,21 @@ def before_call(context: Any, model: str, items: list[Any]) -> None:
         return
     last = _LAST.get(agent_id)
     _LAST[agent_id] = _Call(items=len(items))
-    if requests == 0 or agent_id not in _ARMED or not load_settings().context.auto_compact:
+    cycle = _CYCLES.get(agent_id)
+    if requests == 0 or cycle is None or cycle.compactions >= MAX_COMPACTIONS_PER_CYCLE:
+        return
+    context = load_settings().context
+    if not context.auto_compact:
         return
     budget = _budget(model)
     estimate = _estimate(model, items, last, budget)
+    if agent_id in _COMPACTED:
+        # The compacted context's first measured size: if it is not under the
+        # budget by the kept tail, the next check waits until it has grown by that.
+        _COMPACTED.discard(agent_id)
+        if estimate + context.keep_tokens > budget:
+            _HELD_UNTIL[agent_id] = estimate + context.keep_tokens
+        return
     if estimate <= max(budget, _HELD_UNTIL.get(agent_id, 0)):
         return
     _LAST.pop(agent_id, None)
@@ -139,10 +172,21 @@ def after_call(context: Any, response: Any) -> None:
 
 def settle(error: CompactionDueError, *, compacted: bool) -> None:
     """After ``_run_cycle`` tried to compact: a failure holds the next check off
-    until the context has grown by the kept tail again, so a session that
-    cannot be compacted is not stopped before every call."""
+    until the context has grown by the kept tail again, and a success has the
+    next measured call set that size, so a session that cannot be compacted (or
+    not under its budget) is not stopped before every call."""
+    cycle = _CYCLES.get(error.agent_id)
+    if cycle is not None:
+        cycle.compactions += 1
+        if cycle.compactions == MAX_COMPACTIONS_PER_CYCLE:
+            logger.warning(
+                "%s compacted %d times before a model call this cycle; no more this cycle",
+                error.agent_id,
+                cycle.compactions,
+            )
     if compacted:
         _HELD_UNTIL.pop(error.agent_id, None)
+        _COMPACTED.add(error.agent_id)
         return
     _HELD_UNTIL[error.agent_id] = error.tokens + load_settings().context.keep_tokens
     logger.warning(

@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/tests/jitera/test_compaction_per_call.py b/tests/jitera/test_compaction_per_call.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..a888693de3d733937f7e57eb8ca337f26aebfb8a
+index 0000000000000000000000000000000000000000..038761a20297553fd8b9eb0e657e11ee17a7a2e3
 --- /dev/null
 +++ b/tests/jitera/test_compaction_per_call.py
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,264 @@
 +"""Compaction is checked before every model call, not only between cycles.
 +
 +Regression for staging test 472f8f54: a mapping agent's context grew from 65k
@@ -24,6 +24,7 @@ index 0000000000000000000000000000000000000000..a888693de3d733937f7e57eb8ca337f2
 +from agents import RunConfig, Runner
 +from agents.usage import Usage
 +
++from strix.config import load_settings
 +from strix.core import execution
 +from strix.core.agents import AgentCoordinator
 +from strix.core.hooks import ReportUsageHooks
@@ -128,6 +129,77 @@ index 0000000000000000000000000000000000000000..a888693de3d733937f7e57eb8ca337f2
 +    _call(1, items, tokens_in=1_200 + 50_000)
 +    with pytest.raises(CompactionDueError):
 +        compaction.before_call(_context(2), "test-model", items)
++
++
++def _due(items: list[Any], requests: int = 1) -> CompactionDueError:
++    with pytest.raises(CompactionDueError) as raised:
++        compaction.before_call(_context(requests), "test-model", items)
++    return raised.value
++
++
++# A budget well past the kept tail, as a real model's is (the tests above use a
++# small one to keep their numbers short).
++_LARGE = 100_000
++
++
++def test_a_compaction_left_over_the_budget_holds_the_check_until_the_context_grows(
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    monkeypatch.setattr(compaction, "_budget", lambda _model: _LARGE)
++    keep = load_settings().context.keep_tokens
++    compaction.arm("agent-1")
++    items: list[Any] = [{"role": "user", "content": "task"}]
++    _call(0, items, tokens_in=_LARGE + 200)
++    compaction.settle(_due(items), compacted=True)
++
++    # The replay: the compacted context is still past the budget (its system prompt
++    # and tools alone can be), so it is measured, not compacted before every call.
++    _call(0, items, tokens_in=_LARGE + 100)
++    compaction.before_call(_context(1), "test-model", items)
++    assert compaction._HELD_UNTIL["agent-1"] == _LARGE + 150 + keep
++    _call(1, items, tokens_in=_LARGE + keep)
++    compaction.before_call(_context(2), "test-model", items)
++
++    _call(2, items, tokens_in=_LARGE + keep + 200)
++    with pytest.raises(CompactionDueError):
++        compaction.before_call(_context(3), "test-model", items)
++
++
++def test_a_compaction_under_the_budget_leaves_no_hold(monkeypatch: pytest.MonkeyPatch) -> None:
++    monkeypatch.setattr(compaction, "_budget", lambda _model: _LARGE)
++    compaction.arm("agent-1")
++    items: list[Any] = [{"role": "user", "content": "task"}]
++    _call(0, items, tokens_in=_LARGE + 200)
++    compaction.settle(_due(items), compacted=True)
++
++    _call(0, items, tokens_in=300)
++    compaction.before_call(_context(1), "test-model", items)
++    assert "agent-1" not in compaction._HELD_UNTIL
++    _call(1, items, tokens_in=_LARGE + 200)
++    with pytest.raises(CompactionDueError):
++        compaction.before_call(_context(2), "test-model", items)
++
++
++def test_a_cycle_compacts_before_a_call_at_most_its_cap(monkeypatch: pytest.MonkeyPatch) -> None:
++    monkeypatch.setattr(compaction, "_budget", lambda _model: _LARGE)
++    compaction.arm("agent-1")
++    items: list[Any] = [{"role": "user", "content": "task"}]
++    for _ in range(compaction.MAX_COMPACTIONS_PER_CYCLE):
++        _call(0, items, tokens_in=300)
++        compaction.before_call(_context(1), "test-model", items)
++        _call(1, items, tokens_in=_LARGE + 200)
++        compaction.settle(_due(items, requests=2), compacted=True)
++
++    _call(0, items, tokens_in=300)
++    compaction.before_call(_context(1), "test-model", items)
++    _call(1, items, tokens_in=10 * _LARGE)
++    compaction.before_call(_context(2), "test-model", items)
++
++    # The next cycle may compact again.
++    compaction.arm("agent-1")
++    _call(0, items, tokens_in=10 * _LARGE)
++    with pytest.raises(CompactionDueError):
++        compaction.before_call(_context(1), "test-model", items)
 +
 +
 +async def test_the_usage_hooks_raise_before_a_call_past_the_budget() -> None:
