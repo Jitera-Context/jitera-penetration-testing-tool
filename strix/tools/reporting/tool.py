@@ -1398,11 +1398,20 @@ async def create_vulnerability_report(
             it shows, e.g. "Members"), ``label`` (what the page has to do
             with the finding, e.g. "UI-only control"). Omit for a finding
             no page shows.
-        asvs: The OWASP ASVS 4.0.3 requirements the finding fails, by
-            number (e.g. ``["4.1.3"]`` for least privilege, ``["12.6.1"]``
-            for server-side request forgery). Name only a requirement you
-            are sure of, most specific first; omit when unsure. An id the
-            standard does not define is refused.
+        asvs: The OWASP ASVS 5.0.0 requirements the finding fails, cited
+            as ASVS 5.0.0 cites them, ``v5.0.0-<chapter>.<section>.<requirement>``
+            (e.g. ``["v5.0.0-8.2.2"]`` for data-specific access control,
+            ``["v5.0.0-1.3.6"]`` for server-side request forgery). Its
+            chapters: V1 Encoding and Sanitization, V2 Validation and
+            Business Logic, V3 Web Frontend Security, V4 API and Web
+            Service, V5 File Handling, V6 Authentication, V7 Session
+            Management, V8 Authorization, V9 Self-contained Tokens, V10
+            OAuth and OIDC, V11 Cryptography, V12 Secure Communication, V13
+            Configuration, V14 Data Protection, V15 Secure Coding and
+            Architecture, V16 Security Logging and Error Handling, V17
+            WebRTC. Name only a requirement you are sure of, most specific
+            first; omit when unsure. An id the standard does not define, or
+            one without its ``v5.0.0-`` version, is refused.
         wstg: The OWASP WSTG 4.2 tests that found the finding, by id
             (e.g. ``["WSTG-ATHZ-04"]`` for an insecure direct object
             reference). Same rules as ``asvs``.
@@ -1703,8 +1712,9 @@ async def update_vulnerability_report(
         cwe: Replacement CWE id.
         code_locations: Replacement code locations.
         screens: Replacement screens (replaces the whole list).
-        asvs: Replacement ASVS requirement numbers (replaces the whole
-            list; an empty list removes them).
+        asvs: Replacement ASVS 5.0.0 requirement ids, e.g.
+            ``v5.0.0-8.2.2`` (replaces the whole list; an empty list removes
+            them).
         wstg: Replacement WSTG test ids (replaces the whole list; an
             empty list removes them).
         owasp_api: Replacement OWASP API Security Top 10:2023 risk ids

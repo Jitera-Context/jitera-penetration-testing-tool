@@ -5,14 +5,14 @@ of them, by the OWASP requirements it fails, the tests that found it and the
 OWASP Top 10 risks of an API (``owasp_api``, API Security Top 10:2023,
 "API1:2023") or an AI feature (``owasp_llm``, Top 10 for LLM Applications
 2025, "LLM01:2025") it is:
-``asvs``, requirement numbers of the OWASP Application Security Verification
-Standard 4.0.3 ("4.1.3"), and ``wstg``, test ids of the OWASP Web Security
-Testing Guide 4.2 ("WSTG-ATHZ-04"). Only ids those standards define are kept:
-an id the agent cannot place is refused, never guessed, since Jitera's report
-prints them as the finding's classification.
+``asvs``, requirement ids of the OWASP Application Security Verification
+Standard 5.0.0 ("v5.0.0-8.2.2"), and ``wstg``, test ids of the OWASP Web
+Security Testing Guide 4.2 ("WSTG-ATHZ-04"). Only ids those standards define
+are kept: an id the agent cannot place is refused, never guessed, since
+Jitera's report prints them as the finding's classification.
 
-The lists are the standards' own: every requirement of ASVS 4.0.3 but the
-eight it marks deleted (OWASP/ASVS v4.0.3, 4.0/docs_en, the -en.json), and
+The lists are the standards' own: every requirement of ASVS 5.0.0, generated
+from its release file (``report_asvs``, fork/scripts/asvs-requirements.py), and
 every test of WSTG 4.2 (OWASP/wstg v4.2, checklist/checklist.json).
 """
 
@@ -21,295 +21,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from strix.jitera.report_asvs import ASVS_REQUIREMENTS, ASVS_VERSION
 
-ASVS_VERSION = "4.0.3"
+
 WSTG_VERSION = "4.2"
 
 # The most ids of each standard one report keeps.
 MAX_IDS = 10
-
-ASVS_REQUIREMENTS = frozenset(
-    {
-        "1.1.1",
-        "1.1.2",
-        "1.1.3",
-        "1.1.4",
-        "1.1.5",
-        "1.1.6",
-        "1.1.7",
-        "1.2.1",
-        "1.2.2",
-        "1.2.3",
-        "1.2.4",
-        "1.4.1",
-        "1.4.4",
-        "1.4.5",
-        "1.5.1",
-        "1.5.2",
-        "1.5.3",
-        "1.5.4",
-        "1.6.1",
-        "1.6.2",
-        "1.6.3",
-        "1.6.4",
-        "1.7.1",
-        "1.7.2",
-        "1.8.1",
-        "1.8.2",
-        "1.9.1",
-        "1.9.2",
-        "1.10.1",
-        "1.11.1",
-        "1.11.2",
-        "1.11.3",
-        "1.12.2",
-        "1.14.1",
-        "1.14.2",
-        "1.14.3",
-        "1.14.4",
-        "1.14.5",
-        "1.14.6",
-        "2.1.1",
-        "2.1.2",
-        "2.1.3",
-        "2.1.4",
-        "2.1.5",
-        "2.1.6",
-        "2.1.7",
-        "2.1.8",
-        "2.1.9",
-        "2.1.10",
-        "2.1.11",
-        "2.1.12",
-        "2.2.1",
-        "2.2.2",
-        "2.2.3",
-        "2.2.4",
-        "2.2.5",
-        "2.2.6",
-        "2.2.7",
-        "2.3.1",
-        "2.3.2",
-        "2.3.3",
-        "2.4.1",
-        "2.4.2",
-        "2.4.3",
-        "2.4.4",
-        "2.4.5",
-        "2.5.1",
-        "2.5.2",
-        "2.5.3",
-        "2.5.4",
-        "2.5.5",
-        "2.5.6",
-        "2.5.7",
-        "2.6.1",
-        "2.6.2",
-        "2.6.3",
-        "2.7.1",
-        "2.7.2",
-        "2.7.3",
-        "2.7.4",
-        "2.7.5",
-        "2.7.6",
-        "2.8.1",
-        "2.8.2",
-        "2.8.3",
-        "2.8.4",
-        "2.8.5",
-        "2.8.6",
-        "2.8.7",
-        "2.9.1",
-        "2.9.2",
-        "2.9.3",
-        "2.10.1",
-        "2.10.2",
-        "2.10.3",
-        "2.10.4",
-        "3.1.1",
-        "3.2.1",
-        "3.2.2",
-        "3.2.3",
-        "3.2.4",
-        "3.3.1",
-        "3.3.2",
-        "3.3.3",
-        "3.3.4",
-        "3.4.1",
-        "3.4.2",
-        "3.4.3",
-        "3.4.4",
-        "3.4.5",
-        "3.5.1",
-        "3.5.2",
-        "3.5.3",
-        "3.6.1",
-        "3.6.2",
-        "3.7.1",
-        "4.1.1",
-        "4.1.2",
-        "4.1.3",
-        "4.1.5",
-        "4.2.1",
-        "4.2.2",
-        "4.3.1",
-        "4.3.2",
-        "4.3.3",
-        "5.1.1",
-        "5.1.2",
-        "5.1.3",
-        "5.1.4",
-        "5.1.5",
-        "5.2.1",
-        "5.2.2",
-        "5.2.3",
-        "5.2.4",
-        "5.2.5",
-        "5.2.6",
-        "5.2.7",
-        "5.2.8",
-        "5.3.1",
-        "5.3.2",
-        "5.3.3",
-        "5.3.4",
-        "5.3.5",
-        "5.3.6",
-        "5.3.7",
-        "5.3.8",
-        "5.3.9",
-        "5.3.10",
-        "5.4.1",
-        "5.4.2",
-        "5.4.3",
-        "5.5.1",
-        "5.5.2",
-        "5.5.3",
-        "5.5.4",
-        "6.1.1",
-        "6.1.2",
-        "6.1.3",
-        "6.2.1",
-        "6.2.2",
-        "6.2.3",
-        "6.2.4",
-        "6.2.5",
-        "6.2.6",
-        "6.2.7",
-        "6.2.8",
-        "6.3.1",
-        "6.3.2",
-        "6.3.3",
-        "6.4.1",
-        "6.4.2",
-        "7.1.1",
-        "7.1.2",
-        "7.1.3",
-        "7.1.4",
-        "7.2.1",
-        "7.2.2",
-        "7.3.1",
-        "7.3.3",
-        "7.3.4",
-        "7.4.1",
-        "7.4.2",
-        "7.4.3",
-        "8.1.1",
-        "8.1.2",
-        "8.1.3",
-        "8.1.4",
-        "8.1.5",
-        "8.1.6",
-        "8.2.1",
-        "8.2.2",
-        "8.2.3",
-        "8.3.1",
-        "8.3.2",
-        "8.3.3",
-        "8.3.4",
-        "8.3.5",
-        "8.3.6",
-        "8.3.7",
-        "8.3.8",
-        "9.1.1",
-        "9.1.2",
-        "9.1.3",
-        "9.2.1",
-        "9.2.2",
-        "9.2.3",
-        "9.2.4",
-        "9.2.5",
-        "10.1.1",
-        "10.2.1",
-        "10.2.2",
-        "10.2.3",
-        "10.2.4",
-        "10.2.5",
-        "10.2.6",
-        "10.3.1",
-        "10.3.2",
-        "10.3.3",
-        "11.1.1",
-        "11.1.2",
-        "11.1.3",
-        "11.1.4",
-        "11.1.5",
-        "11.1.6",
-        "11.1.7",
-        "11.1.8",
-        "12.1.1",
-        "12.1.2",
-        "12.1.3",
-        "12.2.1",
-        "12.3.1",
-        "12.3.2",
-        "12.3.3",
-        "12.3.4",
-        "12.3.5",
-        "12.3.6",
-        "12.4.1",
-        "12.4.2",
-        "12.5.1",
-        "12.5.2",
-        "12.6.1",
-        "13.1.1",
-        "13.1.3",
-        "13.1.4",
-        "13.1.5",
-        "13.2.1",
-        "13.2.2",
-        "13.2.3",
-        "13.2.5",
-        "13.2.6",
-        "13.3.1",
-        "13.3.2",
-        "13.4.1",
-        "13.4.2",
-        "14.1.1",
-        "14.1.2",
-        "14.1.3",
-        "14.1.4",
-        "14.1.5",
-        "14.2.1",
-        "14.2.2",
-        "14.2.3",
-        "14.2.4",
-        "14.2.5",
-        "14.2.6",
-        "14.3.2",
-        "14.3.3",
-        "14.4.1",
-        "14.4.2",
-        "14.4.3",
-        "14.4.4",
-        "14.4.5",
-        "14.4.6",
-        "14.4.7",
-        "14.5.1",
-        "14.5.2",
-        "14.5.3",
-        "14.5.4",
-    }
-)
 
 WSTG_TESTS = frozenset(
     {
@@ -413,7 +131,15 @@ WSTG_TESTS = frozenset(
     }
 )
 
-_ASVS = re.compile(r"^(?:ASVS\s*(?:4\.0\.3)?\s*)?V?(\d{1,2}\.\d{1,2}\.\d{1,2})$", re.IGNORECASE)
+# An ASVS id names its version, the way ASVS 5.0.0 cites a requirement
+# ("v5.0.0-8.2.2"), so a requirement numbered by an older edition is never read
+# as the 5.0.0 one that shares its number.
+_ASVS = re.compile(
+    r"^(?:OWASP\s*)?(?:ASVS[\s:-]*)?v?"
+    + re.escape(ASVS_VERSION)
+    + r"[\s:-]*V?(\d{1,2}\.\d{1,2}\.\d{1,2})$",
+    re.IGNORECASE,
+)
 _WSTG = re.compile(r"^WSTG-(?:V\d+-)?([A-Z]{4})-(\d{2})$", re.IGNORECASE)
 
 
@@ -428,22 +154,23 @@ def _items(raw: Any) -> list[str]:
 
 
 def normalize_standards(asvs: Any, wstg: Any) -> tuple[list[str], list[str], list[str]]:
-    """The ASVS requirement numbers and WSTG test ids a report names, each
-    written as its standard writes it ("4.1.3", "WSTG-ATHZ-04"), once and at
+    """The ASVS requirement ids and WSTG test ids a report names, each written
+    as its standard writes it ("v5.0.0-8.2.2", "WSTG-ATHZ-04"), once and at
     most ``MAX_IDS`` of each, and an error for each id the standard does not
     define."""
     errors: list[str] = []
     requirements: list[str] = []
     for i, item in enumerate(_items(asvs)):
         match = _ASVS.match(item)
-        number = match.group(1) if match else None
-        if number not in ASVS_REQUIREMENTS:
+        requirement = f"v{ASVS_VERSION}-{match.group(1)}" if match else None
+        if requirement not in ASVS_REQUIREMENTS:
             errors.append(
-                f"asvs[{i}]: {item!r} is not a requirement of OWASP ASVS {ASVS_VERSION}"
-                ' - give its number, e.g. "4.1.3", or omit it'
+                f"asvs[{i}]: {item!r} is not an OWASP ASVS {ASVS_VERSION} requirement id"
+                f' - cite it as ASVS {ASVS_VERSION} does, e.g. "v{ASVS_VERSION}-8.2.2",'
+                " or omit it"
             )
-        elif number not in requirements:
-            requirements.append(number)
+        elif requirement not in requirements:
+            requirements.append(requirement)
     tests: list[str] = []
     for i, item in enumerate(_items(wstg)):
         match = _WSTG.match(item)

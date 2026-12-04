@@ -4,21 +4,23 @@ Upstream-PR: none
 
 diff --git a/tests/jitera/test_report_standards.py b/tests/jitera/test_report_standards.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..2691e10a4b81a5176724e10fec7687021536630d
+index 0000000000000000000000000000000000000000..90b1215a433f111dc948533db935f70e2e23088a
 --- /dev/null
 +++ b/tests/jitera/test_report_standards.py
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,244 @@
 +"""A vulnerability report names the OWASP requirements and tests behind a
 +finding (Jitera fork)."""
 +
 +from __future__ import annotations
 +
++import re
 +from typing import TYPE_CHECKING
 +
 +import pytest
 +
 +from strix.jitera.report_standards import (
 +    ASVS_REQUIREMENTS,
++    ASVS_VERSION,
 +    MAX_IDS,
 +    OWASP_API_RISKS,
 +    OWASP_LLM_RISKS,
@@ -55,37 +57,61 @@ index 0000000000000000000000000000000000000000..2691e10a4b81a5176724e10fec768702
 +
 +
 +def test_the_lists_are_the_standards_own() -> None:
-+    # ASVS 4.0.3 numbers 286 requirements and marks eight of them deleted;
-+    # WSTG 4.2 has 97 tests.
-+    assert len(ASVS_REQUIREMENTS) == 278
-+    assert {"1.4.2", "4.1.4", "14.3.1"}.isdisjoint(ASVS_REQUIREMENTS)
-+    assert {"1.1.1", "4.1.3", "12.6.1", "14.5.4"} <= ASVS_REQUIREMENTS
++    # ASVS 5.0.0 has 345 requirements in 17 chapters, each cited as
++    # v5.0.0-<chapter>.<section>.<requirement>; WSTG 4.2 has 97 tests.
++    assert ASVS_VERSION == "5.0.0"
++    assert len(ASVS_REQUIREMENTS) == 345
++    assert all(re.fullmatch(r"v5\.0\.0-\d{1,2}\.\d{1,2}\.\d{1,2}", r) for r in ASVS_REQUIREMENTS)
++    assert {r.split("-")[1].split(".")[0] for r in ASVS_REQUIREMENTS} == {
++        str(chapter) for chapter in range(1, 18)
++    }
++    assert {"v5.0.0-1.1.1", "v5.0.0-1.3.6", "v5.0.0-8.2.2", "v5.0.0-17.3.2"} <= ASVS_REQUIREMENTS
++    assert {"v5.0.0-1.1.3", "v5.0.0-8.2.5", "v5.0.0-12.6.1", "v5.0.0-17.4.1"}.isdisjoint(
++        ASVS_REQUIREMENTS
++    )
 +    assert len(WSTG_TESTS) == 97
 +    assert {"WSTG-INFO-01", "WSTG-ATHZ-04", "WSTG-APIT-01"} <= WSTG_TESTS
 +
 +
 +def test_ids_are_written_as_their_standard_writes_them() -> None:
 +    asvs, wstg, errors = normalize_standards(
-+        [" V4.1.3 ", "ASVS 12.6.1", "asvs 4.0.3 1.1.1", "4.1.3", ""],
++        [" V5.0.0-V8.2.2 ", "ASVS 5.0.0 1.3.6", "OWASP ASVS v5.0.0 V2.4.1", "v5.0.0-8.2.2", ""],
 +        ["wstg-athz-04", "WSTG-v42-INPV-05", "WSTG-ATHZ-04"],
 +    )
-+    assert asvs == ["4.1.3", "12.6.1", "1.1.1"]
++    assert asvs == ["v5.0.0-8.2.2", "v5.0.0-1.3.6", "v5.0.0-2.4.1"]
 +    assert wstg == ["WSTG-ATHZ-04", "WSTG-INPV-05"]
 +    assert errors == []
-+    assert normalize_standards("4.1.3", "WSTG-ATHZ-04") == (["4.1.3"], ["WSTG-ATHZ-04"], [])
++    assert normalize_standards("v5.0.0-8.2.2", "WSTG-ATHZ-04") == (
++        ["v5.0.0-8.2.2"],
++        ["WSTG-ATHZ-04"],
++        [],
++    )
 +    assert normalize_standards(None, None) == ([], [], [])
 +    assert normalize_standards({"x": 1}, 7) == ([], [], [])
 +
 +
 +def test_an_id_the_standard_does_not_define_is_refused() -> None:
 +    asvs, wstg, errors = normalize_standards(
-+        ["4.1.4", "99.1.1", "Access control"], ["WSTG-XXXX-01"]
++        ["v5.0.0-12.6.1", "v5.0.0-99.1.1", "Access control"], ["WSTG-XXXX-01"]
 +    )
 +    assert asvs == []
 +    assert wstg == []
 +    assert len(errors) == 4
-+    assert errors[0].startswith("asvs[0]: '4.1.4' is not a requirement of OWASP ASVS 4.0.3")
++    assert errors[0].startswith(
++        "asvs[0]: 'v5.0.0-12.6.1' is not an OWASP ASVS 5.0.0 requirement id"
++    )
 +    assert errors[3].startswith("wstg[0]: 'WSTG-XXXX-01' is not a test of the OWASP WSTG 4.2")
++
++
++def test_an_asvs_id_names_its_version() -> None:
++    # 4.1.3 is least privilege in ASVS 4.0.3 and a header rule in ASVS 5.0.0:
++    # a number without its edition, or another edition's id, is never guessed.
++    asvs, _, errors = normalize_standards(
++        ["4.1.3", "V4.1.3", "ASVS 4.1.3", "ASVS 4.0.3 4.1.3", "v4.0.3-4.1.3"], None
++    )
++    assert asvs == []
++    assert len(errors) == 5
++    assert all('e.g. "v5.0.0-8.2.2"' in error for error in errors)
 +
 +
 +def test_a_report_keeps_at_most_ten_of_each() -> None:
@@ -118,10 +144,10 @@ index 0000000000000000000000000000000000000000..2691e10a4b81a5176724e10fec768702
 +        "cwe": "CWE-862",
 +        "code_locations": None,
 +    }
-+    result = await _do_create(**fields, asvs=["V4.1.3"], wstg=["WSTG-ATHZ-03"])
++    result = await _do_create(**fields, asvs=["V5.0.0-V8.2.1"], wstg=["WSTG-ATHZ-03"])
 +    assert result["success"] is True
 +    report = report_state.vulnerability_reports[0]
-+    assert report["asvs"] == ["4.1.3"]
++    assert report["asvs"] == ["v5.0.0-8.2.1"]
 +    assert report["wstg"] == ["WSTG-ATHZ-03"]
 +
 +    plain = await _do_create(**{**fields, "title": "Another", "endpoint": "/api/v1/other"})
@@ -129,15 +155,15 @@ index 0000000000000000000000000000000000000000..2691e10a4b81a5176724e10fec768702
 +    assert "asvs" not in report_state.vulnerability_reports[1]
 +    assert "wstg" not in report_state.vulnerability_reports[1]
 +
-+    refused = await _do_create(**{**fields, "title": "A third"}, asvs=["4.1.4"])
++    refused = await _do_create(**{**fields, "title": "A third"}, asvs=["4.1.3"])
 +    assert refused["success"] is False
 +    assert any(e.startswith("asvs[0]") for e in refused["errors"])
 +
 +
 +def test_a_revision_replaces_or_removes_the_standards() -> None:
-+    changes, errors = _collect_update_changes({"asvs": ["4.1.3"], "wstg": ["WSTG-ATHZ-04"]})
++    changes, errors = _collect_update_changes({"asvs": ["v5.0.0-8.2.2"], "wstg": ["WSTG-ATHZ-04"]})
 +    assert errors == []
-+    assert changes["asvs"] == ["4.1.3"]
++    assert changes["asvs"] == ["v5.0.0-8.2.2"]
 +    assert changes["wstg"] == ["WSTG-ATHZ-04"]
 +    changes, errors = _collect_update_changes({"asvs": []})
 +    assert errors == []
@@ -152,13 +178,13 @@ index 0000000000000000000000000000000000000000..2691e10a4b81a5176724e10fec768702
 +
 +def test_a_revision_stores_and_clears_the_standards(report_state: ReportState) -> None:
 +    report_id = report_state.add_vulnerability_report(
-+        title="t", severity="high", asvs=["4.1.3"], wstg=["WSTG-ATHZ-04"]
++        title="t", severity="high", asvs=["v5.0.0-8.2.2"], wstg=["WSTG-ATHZ-04"]
 +    )
 +    report_state.update_vulnerability_report(
 +        report_id, update_reason="named the right test", fields={"wstg": ["WSTG-ATHZ-02"]}
 +    )
 +    report = report_state.vulnerability_reports[0]
-+    assert report["asvs"] == ["4.1.3"]
++    assert report["asvs"] == ["v5.0.0-8.2.2"]
 +    assert report["wstg"] == ["WSTG-ATHZ-02"]
 +    report_state.update_vulnerability_report(
 +        report_id, update_reason="not an ASVS failure", fields={"asvs": []}
