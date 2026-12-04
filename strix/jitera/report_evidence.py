@@ -90,10 +90,14 @@ _AUTHORIZATION = re.compile(
 # A bearer or basic credential: the scheme stays.
 _SCHEME_CREDENTIAL = re.compile(r"(?i)\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=-]{8,})")
 # The value after a credential-like name and = or : (DB_PASSWORD=..., "token": "...",
-# MYSQL_PWD=..., DB_PASS=..., "pass": "...").
+# MYSQL_PWD=..., DB_PASS=..., "pass": "..."). The name starts a word and has at
+# most 64 characters before the credential word: an unbounded prefix made every
+# start inside a long run of letters and digits rescan the run (quadratic: 71 s
+# for 32,000 characters, holding the GIL).
 _CREDENTIAL_VALUE = re.compile(
-    r"(?i)((?:[A-Za-z0-9_-]*(?:password|passwd|passphrase|secret(?:[_-]?key(?:[_-]?base)?)?|"
-    r"token|api[_-]?key|access[_-]?key|private[_-]?key|cookie|session[_-]?id|[_-](?:pass|pwd))"
+    r"(?i)((?:(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}?"
+    r"(?:password|passwd|passphrase|secret(?:[_-]?key(?:[_-]?base)?)?|token|api[_-]?key|"
+    r"access[_-]?key|private[_-]?key|cookie|session[_-]?id|[_-](?:pass|pwd))"
     r"|(?<![A-Za-z0-9_-])pass)[\"']?\s*[:=]\s*[\"']?)"
     r"(?!(?:bearer|basic)\s)(?!\[masked)([^\s\"',;&]{4,})"
 )
@@ -124,9 +128,12 @@ def mask_secrets(text: str) -> str:
 
 
 def _text(field: str, value: Any) -> str:
-    text = mask_secrets(str(value).strip())
     limit = _LIMITS[field]
-    if len(text) > limit:
+    raw = str(value).strip()
+    # Only twice the field's limit is masked (a masked value is shorter than the
+    # value): the rest would be cut off anyway.
+    text = mask_secrets(raw[: 2 * limit])
+    if len(raw) > 2 * limit or len(text) > limit:
         text = text[: limit - len(_TRUNCATED)].rstrip() + _TRUNCATED
     return text
 

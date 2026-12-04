@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import string
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -179,6 +181,44 @@ def test_items_are_bounded() -> None:
         [{"kind": "command", "command": "id", "output": "uid=0"}] * (MAX_ITEMS + 1)
     )
     assert errors == [f"evidence_items can hold at most {MAX_ITEMS} items"]
+
+
+def _alphanumeric_run(length: int) -> str:
+    alphabet = string.ascii_letters + string.digits
+    return "".join(alphabet[(i * i + 7 * i) % len(alphabet)] for i in range(length))
+
+
+def test_masking_a_long_run_of_letters_and_digits_takes_linear_time() -> None:
+    # The unbounded name prefix took 71 s on this and held the GIL: every agent froze.
+    run = _alphanumeric_run(32_000)
+    started = time.perf_counter()
+
+    assert mask_secrets(run) == run
+    assert mask_secrets(f"api_key={run}") == "api_key=[masked 32000 chars]"
+    assert time.perf_counter() - started < 1.0
+
+
+def test_only_twice_a_fields_limit_is_masked() -> None:
+    pem = "-----BEGIN RSA PRIVATE KEY-----\n" + "A" * 6_000 + "\n-----END RSA PRIVATE KEY-----"
+    started = time.perf_counter()
+    items, errors = normalize_evidence_items(
+        [
+            {
+                "kind": "command",
+                "command": "xxd -p dump.bin",
+                "output": _alphanumeric_run(1_000_000),
+            },
+            {"kind": "command", "command": "cat key.pem", "output": pem + "\n" + "x" * 3_000},
+        ]
+    )
+
+    assert time.perf_counter() - started < 1.0
+    assert errors == []
+    assert items is not None
+    assert len(items[0]["output"]) == 4000
+    # Masking shortened what was read below the limit, but the rest was not read.
+    assert items[1]["output"].startswith("[masked 6062 chars]\nxxx")
+    assert items[1]["output"].endswith("x [truncated]")
 
 
 @pytest.mark.parametrize(
