@@ -5,7 +5,7 @@ description: Qualitative rubric for what actually deserves high/critical severit
 
 # Severity Calibration
 
-CVSS gives you a number once you have chosen the metrics. This skill is
+CVSS v4.0 gives you a number once you have chosen the metrics. This skill is
 about choosing them honestly — deciding what class of issue genuinely
 belongs at each severity before you fill in the vector.
 
@@ -110,10 +110,10 @@ All of these must be true. If any is not, drop a level:
 - [ ] The attack path is realistic and in scope — not a lab-only
       condition, not dependent on an unproven prior compromise.
 - [ ] The attacker position required is one an attacker can actually
-      obtain, and the CVSS `privileges_required` / `attack_complexity`
-      reflect that honestly.
-- [ ] The impact is material and demonstrated, not asserted — `C:H` /
-      `I:H` mean proven broad or systemic read/write, not one record.
+      obtain, and the CVSS `PR` / `AC` / `AT` metrics reflect that
+      honestly.
+- [ ] The impact is material and demonstrated, not asserted — `VC:H` /
+      `VI:H` mean proven broad or systemic read/write, not one record.
 - [ ] The counterevidence pass found no constraint that meaningfully
       limits exploitation, or you have explained why the constraint does
       not hold.
@@ -125,6 +125,6 @@ All of these must be true. If any is not, drop a level:
 
 Severity still comes from the CVSS vector — this rubric decides which
 vector is honest. When your intuitive rating and the computed CVSS
-severity disagree, re-examine the metrics: usually one of
-`privileges_required`, `attack_complexity`, or the impact triad was set
+severity disagree, re-examine the metrics: usually one of `PR`, `AC`,
+`AT`, or the impact metrics (`VC`/`VI`/`VA`, `SC`/`SI`/`SA`) was set
 optimistically. Fix the metric, do not override the result.
