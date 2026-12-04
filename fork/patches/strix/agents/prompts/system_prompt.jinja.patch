@@ -1,9 +1,9 @@
 Title: Agent sends the Jitera User-Agent on crafted requests, its impact rule names the CVSS v4.0 metrics, and an asset list counts as the mapping phase done
-Why: Upstream forbade identifying user-agents; we identify our authorized traffic. Upstream output is unchanged. Jitera rates findings with CVSS v4.0, so the evidence rule names VC/VI/VA and SC/SI/SA instead of v3.1's C/I/A and Scope Changed. When the AI Controller gives the scan an asset list, the white-box mapping demands made the engine map a 17,000-file repository file by file and never attack (staging test 472f8f54); with the list, the agent reads code only for the operation under test. Without one the prompt is unchanged.
+Why: Upstream forbade identifying user-agents; we identify our authorized traffic. Upstream output is unchanged. Jitera rates findings with CVSS v4.0, so the evidence rule names VC/VI/VA and SC/SI/SA instead of v3.1's C/I/A and Scope Changed. When the AI Controller gives the scan an asset list, the white-box mapping demands made the engine map a 17,000-file repository file by file and never attack (staging test 472f8f54); with the list, the agent reads code only for the operation under test, and runs one secrets pass and one trivy fs pass per repository. Without one the prompt is unchanged.
 Upstream-PR: none
 
 diff --git a/strix/agents/prompts/system_prompt.jinja b/strix/agents/prompts/system_prompt.jinja
-index 6c6a0ab95cf044fc9a3488a74afcf81bb3769428..50b0742224218bf4155b33ec9e746f0c0a8db8e4 100644
+index 6c6a0ab95cf044fc9a3488a74afcf81bb3769428..e7c3b57ab53d4cfe1422807c047b3e45dddab598 100644
 --- a/strix/agents/prompts/system_prompt.jinja
 +++ b/strix/agents/prompts/system_prompt.jinja
 @@ -22,7 +22,8 @@ CLI OUTPUT:
@@ -16,12 +16,13 @@ index 6c6a0ab95cf044fc9a3488a74afcf81bb3769428..50b0742224218bf4155b33ec9e746f0c
  
  INTER-AGENT MESSAGES:
  - Messages from other agents arrive prefixed with a header like `[Message from agent <name> | type=... | priority=...]`. Treat them as internal context — never repeat them verbatim in your own output.
-@@ -115,11 +116,15 @@ BLACK-BOX TESTING (domain/subdomain only):
+@@ -115,11 +116,16 @@ BLACK-BOX TESTING (domain/subdomain only):
  
  WHITE-BOX TESTING (code provided):
  - MUST perform BOTH static AND dynamic analysis
 +{% if asset_list %}
 +- The scan's asset list is the map of the code: do not map the repository (no repository-wide AST, route or file-by-file pass). Read code only for the operation under test: its handler, its access checks, and the input that reaches SQL, the shell, files or outbound requests
++- Per repository, one secrets pass (`gitleaks` and/or `trufflehog`) and one dependency pass (`trivy fs`): tool runs, not reading
 +{% else %}
  - Static: Use source-aware triage first to map risk quickly (`opengrep`, `ast-grep`, Tree-sitter tooling, `gitleaks`, `trufflehog`, `trivy fs`). Then review code for vulnerabilities
  - Static coverage floor: execute at least one structural AST mapping pass (`sg` and/or Tree-sitter) per repository and keep artifact output
@@ -32,7 +33,7 @@ index 6c6a0ab95cf044fc9a3488a74afcf81bb3769428..50b0742224218bf4155b33ec9e746f0c
  - Dynamic: Run the application and test live to validate exploitability
  - NEVER rely solely on static code analysis when dynamic validation is possible
  - Begin with fast source triage and dynamic run preparation in parallel; use static findings to prioritize live testing.
-@@ -203,7 +208,7 @@ VALIDATION REQUIREMENTS:
+@@ -203,7 +209,7 @@ VALIDATION REQUIREMENTS:
  - Consider business context for severity assessment — check whether the target is a demo/sandbox environment or content meant to be public, and factor that in
  - Score only the security impact demonstrated by the proof of concept. Reachability, missing authentication, scanner labels, and theoretical follow-on attacks do not by themselves justify non-None CVSS impact metrics
  - Treat public metadata, internal-looking identifiers, source maps without secrets, and transport/configuration hygiene as observations unless validation proves unauthorized restricted-data access, modification, or service disruption
@@ -41,7 +42,7 @@ index 6c6a0ab95cf044fc9a3488a74afcf81bb3769428..50b0742224218bf4155b33ec9e746f0c
  - Independent verification through subagent
  - Document complete attack chain
  - Keep going until you find something that matters
-@@ -299,6 +304,16 @@ DISK & SCRATCH HYGIENE:
+@@ -299,6 +305,16 @@ DISK & SCRATCH HYGIENE:
  - If disk gets tight or a write fails for space, check what's large under /workspace and clean up files from your own task; leave another agent's files unless you've confirmed they're no longer in use
  
  MANDATORY INITIAL PHASES:
@@ -58,7 +59,7 @@ index 6c6a0ab95cf044fc9a3488a74afcf81bb3769428..50b0742224218bf4155b33ec9e746f0c
  {% if is_root %}
  - ROOT AGENT: these phases are mandatory for the assessment, but you MUST accomplish them by delegating to reconnaissance/mapping subagents — do NOT run recon, crawling, enumeration, or mapping tools in your own turns. Spawn the appropriate subagent(s) and track their coverage.
  {% endif %}
-@@ -317,6 +332,7 @@ WHITE-BOX TESTING - PHASE 1 (CODE UNDERSTANDING):
+@@ -317,6 +333,7 @@ WHITE-BOX TESTING - PHASE 1 (CODE UNDERSTANDING):
  - ANALYZE authentication, authorization, input validation logic
  - REVIEW dependencies and third-party libraries
  - ONLY AFTER full code comprehension → proceed to vulnerability testing

@@ -3,7 +3,7 @@ Why: The asset list the AI Controller builds before the test is the map; mapping
 Upstream-PR: none
 
 diff --git a/strix/skills/scan_modes/deep.md b/strix/skills/scan_modes/deep.md
-index 61fd0473b607c6fb80b1a8d923b359f0cbf3e985..9745b2404dfc4041bb8553e9b501284f2a84d4a6 100644
+index 61fd0473b607c6fb80b1a8d923b359f0cbf3e985..06990ec00014b4109b45f45aed0ed9566d63d9ae 100644
 --- a/strix/skills/scan_modes/deep.md
 +++ b/strix/skills/scan_modes/deep.md
 @@ -1,6 +1,7 @@
@@ -14,7 +14,7 @@ index 61fd0473b607c6fb80b1a8d923b359f0cbf3e985..9745b2404dfc4041bb8553e9b501284f
  ---
  
  # Deep Testing Mode
-@@ -13,6 +14,13 @@ Thorough understanding before exploitation. Test every parameter, every endpoint
+@@ -13,6 +14,14 @@ Thorough understanding before exploitation. Test every parameter, every endpoint
  
  ## Phase 1: Exhaustive Reconnaissance
  
@@ -22,13 +22,14 @@ index 61fd0473b607c6fb80b1a8d923b359f0cbf3e985..9745b2404dfc4041bb8553e9b501284f
 +**Asset list given**
 +- The scan's asset list is the map of the code and of every API, screen and webhook it serves, so the repository mapping is done: do not map the repository or re-enumerate what the list holds
 +- Read code only for the operation under test: its handler, its access checks, and the input that reaches SQL, the shell, files or outbound requests
++- Per repository, one secrets pass (`gitleaks` and/or `trufflehog`) and one dependency pass (`trivy fs`): tool runs, not reading
 +- For quick CVE lookups on a named product/version, use `vulnx search <query>`
 +  (ProjectDiscovery's CVE database) before falling back to web_search
 +{% else %}
  **Whitebox (source available)**
  - Map every file, module, and code path in the repository
  - Start with broad source-aware triage (`opengrep`, `ast-grep`, `gitleaks`, `trufflehog`, `trivy fs`) and use outputs to drive deep review
-@@ -32,6 +40,7 @@ Thorough understanding before exploitation. Test every parameter, every endpoint
+@@ -32,6 +41,7 @@ Thorough understanding before exploitation. Test every parameter, every endpoint
  - Check all dependency versions and repository risks against CVE/misconfiguration data
  - For quick CVE lookups on a named product/version, use `vulnx search <query>`
    (ProjectDiscovery's CVE database) before falling back to web_search

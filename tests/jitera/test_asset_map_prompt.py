@@ -60,6 +60,24 @@ def test_with_an_asset_list_the_mapping_phase_is_done() -> None:
         assert demand not in prompt
 
 
+@pytest.mark.usefixtures("asset_list")
+@pytest.mark.parametrize("is_root", [True, False])
+def test_with_an_asset_list_each_repository_still_gets_its_tool_passes(*, is_root: bool) -> None:
+    prompt = render_system_prompt(scan_mode="deep", is_whitebox=True, is_root=is_root)
+
+    # The secrets and dependency passes stay, as tool runs: the system prompt and
+    # deep mode say so, and the SAST playbook gives them in place of its mapping baseline.
+    line = (
+        "Per repository, one secrets pass (`gitleaks` and/or `trufflehog`) and one "
+        "dependency pass (`trivy fs`): tool runs, not reading"
+    )
+    assert prompt.count(line) == 2
+    assert "## Per-Repository Passes" in prompt
+    assert "Baseline Coverage Bundle" not in prompt
+    assert "sg-targets.txt" not in prompt.split("## Opengrep First Pass", 1)[0]
+    assert "recorded with its repository file as the surface" in prompt
+
+
 def test_without_an_asset_list_the_prompt_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(ASSET_FILE_VAR, raising=False)
 
@@ -69,6 +87,8 @@ def test_without_an_asset_list_the_prompt_is_unchanged(monkeypatch: pytest.Monke
     assert "# Working from the asset list" not in prompt
     for demand in _MAPPING_DEMANDS:
         assert demand in prompt
+    assert "Baseline Coverage Bundle" in prompt
+    assert "Per repository, one secrets pass" not in prompt
 
 
 def test_a_missing_or_unreadable_asset_file_is_no_asset_list(

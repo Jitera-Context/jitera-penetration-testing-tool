@@ -118,6 +118,7 @@ WHITE-BOX TESTING (code provided):
 - MUST perform BOTH static AND dynamic analysis
 {% if asset_list %}
 - The scan's asset list is the map of the code: do not map the repository (no repository-wide AST, route or file-by-file pass). Read code only for the operation under test: its handler, its access checks, and the input that reaches SQL, the shell, files or outbound requests
+- Per repository, one secrets pass (`gitleaks` and/or `trufflehog`) and one dependency pass (`trivy fs`): tool runs, not reading
 {% else %}
 - Static: Use source-aware triage first to map risk quickly (`opengrep`, `ast-grep`, Tree-sitter tooling, `gitleaks`, `trufflehog`, `trivy fs`). Then review code for vulnerabilities
 - Static coverage floor: execute at least one structural AST mapping pass (`sg` and/or Tree-sitter) per repository and keep artifact output

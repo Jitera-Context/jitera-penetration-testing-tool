@@ -59,5 +59,7 @@ from the list rather than from a fresh look at the code.
 - Record coverage with the operationId as the surface and the WSTG test id as
   the risk area (`record_coverage(surface="getApiKeys", risk_area="WSTG-ATHZ-04",
   ...)`). Anything you reach that the list does not hold keeps its own method
-  and path.
+  and path. A check of the code alone (the secrets and dependency passes, a
+  finding in a file) is recorded with its repository file as the surface
+  (`shop-api/config/secrets.yml`).
 {% endif %}
