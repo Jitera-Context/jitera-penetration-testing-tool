@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/coverage_keys.py b/strix/jitera/coverage_keys.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..e6a00fabc371cfefd3fa87565731f4ead101e53e
+index 0000000000000000000000000000000000000000..a78c25be17d30a732a91eb43b7c5f4e1733ff4da
 --- /dev/null
 +++ b/strix/jitera/coverage_keys.py
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,142 @@
 +"""What a coverage row is keyed by (Jitera fork).
 +
 +Under the Jitera profile a row names the test it ran by its OWASP WSTG 4.2 id
@@ -16,8 +16,10 @@ index 0000000000000000000000000000000000000000..e6a00fabc371cfefd3fa87565731f4ea
 +Any spelling of an id is written as the guide writes it; anything else is
 +refused with the tests closest to what the agent wrote ("SQL injection" gets
 +WSTG-INPV-05 Testing for SQL Injection), so the next call can name one.
++When the scan has an asset list (``strix.jitera.asset_map``), the surface is
++one of its operationIds, or what the run reached that the list does not hold.
 +
-+Upstream's profile keeps its free-text risk areas.
++Upstream's profile keeps its free-text surfaces and risk areas.
 +"""
 +
 +from __future__ import annotations
@@ -27,6 +29,7 @@ index 0000000000000000000000000000000000000000..e6a00fabc371cfefd3fa87565731f4ea
 +import re
 +
 +from strix.jitera import brand
++from strix.jitera.asset_map import load_asset_map, surface_key
 +from strix.jitera.coverage_wstg import SKILL_WSTG
 +from strix.jitera.report_standards import canonical_wstg
 +from strix.jitera.report_wstg import WSTG_TEST_NAMES, WSTG_VERSION
@@ -134,7 +137,16 @@ index 0000000000000000000000000000000000000000..e6a00fabc371cfefd3fa87565731f4ea
 +def coverage_keys(surface: str, risk_area: str) -> tuple[str, str, list[str]]:
 +    """The ``surface`` and ``risk_area`` a coverage row is keyed by, and the
 +    errors that refuse them. Under upstream's profile both pass unchanged."""
-+    if brand.current() is not brand.JITERA or not risk_area.strip():
++    if brand.current() is not brand.JITERA:
 +        return surface, risk_area, []
-+    key, error = risk_area_key(risk_area)
-+    return surface, key, [error] if error else []
++    errors: list[str] = []
++    assets = load_asset_map() if surface.strip() else None
++    if assets is not None:
++        surface, surface_error = surface_key(assets, surface)
++        if surface_error:
++            errors.append(surface_error)
++    if risk_area.strip():
++        risk_area, risk_error = risk_area_key(risk_area)
++        if risk_error:
++            errors.append(risk_error)
++    return surface, risk_area, errors

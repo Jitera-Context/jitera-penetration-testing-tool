@@ -202,7 +202,8 @@ def _record_impl(
     normalized, errors = _validate(
         surface=surface, risk_area=risk_area, outcome=outcome, evidence=evidence
     )
-    # Jitera fork: a row is keyed by a WSTG test id (strix/jitera/coverage_keys.py).
+    # Jitera fork: a row is keyed by a WSTG test id, and by an asset list's operation
+    # (strix/jitera/coverage_keys.py).
     surface, risk_area, key_errors = coverage_keys(surface, risk_area)
     errors.extend(key_errors)
     if errors:
@@ -430,7 +431,12 @@ async def record_coverage(
     Args:
         surface: What you reviewed — an endpoint, route, parameter,
             file, component, or host (e.g. ``"POST /api/orders/{id}"``,
-            ``"src/auth/session.py"``, ``"admin dashboard"``).
+            ``"src/auth/session.py"``, ``"admin dashboard"``). When the
+            scan has an asset list (an OpenAPI file of the target's
+            entry points), name an entry point it lists by its
+            ``operationId`` (e.g. ``"getApiKeys"``), and anything the run
+            reached that the list does not hold by its method and path,
+            URL, or host.
         risk_area: The OWASP WSTG 4.2 test you ran on the surface, by
             its id (e.g. ``"WSTG-ATHZ-04"`` for insecure direct object
             references, ``"WSTG-INPV-05"`` for SQL injection,

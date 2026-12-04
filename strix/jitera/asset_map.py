@@ -1,0 +1,256 @@
+"""The asset list a scan is given (Jitera fork).
+
+``JITERA_PENTEST_ASSET_FILE`` names an OpenAPI 3.1 file of the target's entry
+points: every API, screen and webhook receiver, one operation each, whose
+``operationId`` is that entry point's name everywhere in the test. An AsyncAPI
+3.0 file of its websocket channels may sit beside it (``asyncapi.yaml``). The
+AI Controller builds both before the test starts (its asset step), so the
+scan does not map the code itself.
+
+Under the Jitera profile a coverage row's ``surface`` is then an operationId
+from the list, or, for anything the run reached that the list does not hold,
+its own method and path, URL or host. A path the list does hold is refused
+with the operationId to use, so one entry point never shows under two names.
+"""
+
+from __future__ import annotations
+
+import difflib
+import logging
+import os
+import re
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import yaml
+
+
+logger = logging.getLogger(__name__)
+
+ASSET_FILE_VAR = "JITERA_PENTEST_ASSET_FILE"
+ASYNCAPI_FILE_NAME = "asyncapi.yaml"
+# The largest asset file read: the asset step lists at most 20,000 operations.
+MAX_ASSET_FILE_BYTES = 32 * 1024 * 1024
+# How many operations a refusal suggests.
+CLOSEST_LIMIT = 5
+
+_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
+_REACHED = re.compile(
+    r"^(?:(?P<method>GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE|CONNECT)\s+)?"
+    r"(?P<target>(?:[a-z][a-z0-9+.-]*://\S+)|/\S*)$",
+    re.IGNORECASE,
+)
+_HOST = re.compile(r"^(?=[^/\s]*\.)[A-Za-z0-9.-]+(?::\d{1,5})?$")
+
+
+@dataclass(frozen=True)
+class Operation:
+    """One entry point of the list: an OpenAPI operation, or an AsyncAPI one
+    (``method`` empty, ``path`` the channel's address)."""
+
+    operation_id: str
+    method: str
+    path: str
+    hosts: tuple[str, ...]
+
+    @property
+    def label(self) -> str:
+        return f"{self.operation_id} ({f'{self.method} ' if self.method else ''}{self.path})"
+
+
+@dataclass(frozen=True)
+class AssetMap:
+    path: Path
+    operations: dict[str, Operation]
+
+    def find_path(self, method: str, target: str) -> list[Operation]:
+        """The operations a reached ``[method] path-or-URL`` is, best first."""
+        parts = urlsplit(target)
+        host = (parts.hostname or "").lower() if parts.scheme else ""
+        path = (parts.path if parts.scheme else target.split("?", 1)[0].split("#", 1)[0]) or "/"
+        if len(path) > 1:
+            path = path.rstrip("/")
+        found: list[Operation] = []
+        for operation in self.operations.values():
+            if method and operation.method and method != operation.method:
+                continue
+            if host and operation.hosts and host not in operation.hosts:
+                continue
+            if _template(operation.path).match(path):
+                found.append(operation)
+        return found
+
+    def closest(self, surface: str, limit: int = CLOSEST_LIMIT) -> list[Operation]:
+        """The operations whose id, method and path share the most with ``surface``."""
+        words = set(_words(surface))
+        scored: list[tuple[float, str]] = []
+        for operation in self.operations.values():
+            own = set(_words(f"{operation.operation_id} {operation.method} {operation.path}"))
+            shared = len(words & own)
+            ratio = difflib.SequenceMatcher(
+                None, surface.lower(), operation.operation_id.lower()
+            ).ratio()
+            if shared or ratio >= 0.6:
+                scored.append((shared + ratio, operation.operation_id))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return [self.operations[operation_id] for _, operation_id in scored[:limit]]
+
+
+def _words(text: str) -> list[str]:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    return [word for word in re.findall(r"[a-z0-9]+", spaced.lower()) if len(word) > 1]
+
+
+@lru_cache(maxsize=2048)
+def _template(path: str) -> re.Pattern[str]:
+    trimmed = path.rstrip("/") if len(path) > 1 else path
+    pattern = "".join(
+        "[^/]+" if part.startswith("{") else re.escape(part)
+        for part in re.split(r"(\{[^}/]*\})", trimmed)
+    )
+    return re.compile(f"^{pattern}/?$")
+
+
+def _hosts(servers: Any) -> tuple[str, ...]:
+    hosts: list[str] = []
+    for server in servers if isinstance(servers, list) else []:
+        url = server.get("url") if isinstance(server, dict) else None
+        if isinstance(url, str) and (host := urlsplit(url).hostname):
+            hosts.append(host.lower())
+    return tuple(hosts)
+
+
+def _read_yaml(path: Path) -> dict[str, Any] | None:
+    try:
+        if path.stat().st_size > MAX_ASSET_FILE_BYTES:
+            logger.warning(
+                "asset file %s is larger than %d bytes; not read", path, MAX_ASSET_FILE_BYTES
+            )
+            return None
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)  # noqa: S506 (a safe loader)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        logger.warning("asset file %s is unreadable", path, exc_info=True)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _openapi_operations(document: dict[str, Any]) -> dict[str, Operation]:
+    top_hosts = _hosts(document.get("servers"))
+    operations: dict[str, Operation] = {}
+    paths = document.get("paths")
+    for path, item in (paths if isinstance(paths, dict) else {}).items():
+        if not isinstance(path, str) or not isinstance(item, dict):
+            continue
+        path_hosts = _hosts(item.get("servers")) or top_hosts
+        for method in _METHODS:
+            operation = item.get(method)
+            if not isinstance(operation, dict):
+                continue
+            operation_id = operation.get("operationId")
+            if isinstance(operation_id, str) and operation_id:
+                hosts = _hosts(operation.get("servers")) or path_hosts
+                operations[operation_id] = Operation(operation_id, method.upper(), path, hosts)
+    return operations
+
+
+def _asyncapi_operations(document: dict[str, Any]) -> dict[str, Operation]:
+    channels = document.get("channels")
+    channels = channels if isinstance(channels, dict) else {}
+    operations: dict[str, Operation] = {}
+    raw = document.get("operations")
+    for operation_id, operation in (raw if isinstance(raw, dict) else {}).items():
+        if not isinstance(operation_id, str) or not isinstance(operation, dict):
+            continue
+        ref = operation.get("channel")
+        ref = ref.get("$ref") if isinstance(ref, dict) else None
+        name = ref.rsplit("/", 1)[-1] if isinstance(ref, str) else ""
+        channel = channels.get(name)
+        address = channel.get("address") if isinstance(channel, dict) else None
+        if isinstance(address, str) and address:
+            operations[operation_id] = Operation(operation_id, "", address, ())
+    return operations
+
+
+@lru_cache(maxsize=4)
+def _load(path: str, _mtime_ns: int, _size: int) -> AssetMap | None:
+    document = _read_yaml(Path(path))
+    if document is None or not str(document.get("openapi", "")).startswith("3"):
+        logger.warning(
+            "asset file %s is not an OpenAPI 3 document; the scan has no asset list", path
+        )
+        return None
+    operations = _openapi_operations(document)
+    sibling = Path(path).with_name(ASYNCAPI_FILE_NAME)
+    if sibling.is_file():
+        channels = _read_yaml(sibling)
+        if channels is not None:
+            for operation_id, operation in _asyncapi_operations(channels).items():
+                operations.setdefault(operation_id, operation)
+    logger.info("asset list %s: %d operation(s)", path, len(operations))
+    return AssetMap(Path(path), operations)
+
+
+def asset_file() -> Path | None:
+    """The asset file ``JITERA_PENTEST_ASSET_FILE`` names, when it is a readable file."""
+    value = os.environ.get(ASSET_FILE_VAR, "").strip()
+    if not value:
+        return None
+    path = Path(value)
+    return path if path.is_file() and os.access(path, os.R_OK) else None
+
+
+def load_asset_map() -> AssetMap | None:
+    """The scan's asset list, read once per version of the file; ``None`` without one."""
+    path = asset_file()
+    if path is None:
+        return None
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return _load(str(path), stat.st_mtime_ns, stat.st_size)
+
+
+def _listed_error(assets: AssetMap, text: str, method: str, target: str) -> str | None:
+    """Why a reached ``[method] path-or-URL`` the list holds is refused; ``None``
+    for one it does not hold."""
+    listed = assets.find_path(method, target)
+    if not listed:
+        return None
+    if len(listed) == 1:
+        return (
+            f"surface {text!r} is {listed[0].label} in the asset list. Record it by its "
+            f"operationId: surface={listed[0].operation_id!r}."
+        )
+    return (
+        f"surface {text!r} is in the asset list as "
+        f"{', '.join(op.label for op in listed[:CLOSEST_LIMIT])}. Record each operation "
+        "you tested by its operationId."
+    )
+
+
+def surface_key(assets: AssetMap, surface: str) -> tuple[str, str | None]:
+    """The surface a coverage row is keyed by when the scan has an asset list,
+    or the error that refuses it."""
+    text = surface.strip()
+    folded = [op for op in assets.operations if op.lower() == text.lower()]
+    if text in assets.operations or len(folded) == 1:
+        return text if text in assets.operations else folded[0], None
+    reached = _REACHED.match(text)
+    if reached:
+        method = (reached.group("method") or "").upper()
+        return text, _listed_error(assets, text, method, reached.group("target"))
+    if _HOST.match(text):
+        return text, None
+    closest = assets.closest(text)
+    hint = f" The closest operations: {', '.join(op.label for op in closest)}." if closest else ""
+    return text, (
+        f"surface {text!r} is neither an operationId of the asset list "
+        f"({assets.path.name}) nor something the run reached. Name an operation by its "
+        "operationId, or anything the list does not hold by its method and path (or URL, or "
+        f"host).{hint}"
+    )
