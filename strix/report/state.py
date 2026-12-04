@@ -87,6 +87,8 @@ UPDATABLE_REPORT_FIELDS = frozenset(
         "fix_effort",
         "cvss",
         "cvss_breakdown",
+        "cvss_vector",
+        "cvss_version",
         "endpoint",
         "method",
         "cve",
@@ -115,6 +117,9 @@ _DEPENDENT_REPORT_FIELDS: dict[str, tuple[str, ...]] = {
     "confidence": ("confidence_rationale",),
     "severity": ("severity_change_conditions",),
     "cvss": ("cvss_breakdown",),
+    # Jitera fork: a rating comes from a CVSS v4.0 vector or a v3.1 breakdown, never both.
+    "cvss_vector": ("cvss_breakdown",),
+    "cvss_breakdown": ("cvss_vector", "cvss_version"),
     "code_locations": ("fix_verification",),
 }
 
@@ -354,6 +359,8 @@ class ReportState:
         fix_effort: str | None = None,
         cvss: float | None = None,
         cvss_breakdown: dict[str, str] | None = None,
+        cvss_vector: str | None = None,
+        cvss_version: str | None = None,
         endpoint: str | None = None,
         method: str | None = None,
         cve: str | None = None,
@@ -413,6 +420,10 @@ class ReportState:
             report["cvss"] = cvss
         if cvss_breakdown:
             report["cvss_breakdown"] = cvss_breakdown
+        if cvss_vector:
+            report["cvss_vector"] = cvss_vector
+        if cvss_version:
+            report["cvss_version"] = cvss_version
         if endpoint:
             report["endpoint"] = endpoint.strip()
         if method:

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from agents import RunContextWrapper, function_tool
 
+from strix.jitera.report_cvss import CVSS_VERSION, read_cvss_vector  # Jitera fork
 from strix.jitera.report_screens import normalize_screens, validate_screens  # Jitera fork
 from strix.jitera.report_standards import normalize_standards, normalize_top10  # Jitera fork
 from strix.tools.nullish import clean_optional
@@ -284,6 +285,27 @@ def _validate_cvss_breakdown(breakdown: Any) -> list[str]:
     ]
 
 
+def _rate_finding(  # Jitera fork
+    cvss_vector: str | None, cvss_breakdown: dict[str, str] | None
+) -> tuple[tuple[float, str, str | None, str | None] | None, list[str]]:
+    """Rate a new finding from its CVSS v4.0 vector, or from the CVSS v3.1
+    breakdown a caller sends instead: (score, severity, vector, version), or
+    the errors that keep it from being rated. The v3.1 form keeps no vector."""
+    if cvss_vector is None and cvss_breakdown is not None:
+        errors = _validate_cvss_breakdown(cvss_breakdown)
+        if errors:
+            return None, errors
+        try:
+            score, severity, _vector = _calculate_cvss(cvss_breakdown)
+        except ValueError as exc:
+            return None, [str(exc)]
+        return (score, severity, None, None), []
+    rating, errors = read_cvss_vector(cvss_vector)
+    if rating is None:
+        return None, errors
+    return (rating.score, rating.severity, rating.vector, CVSS_VERSION), []
+
+
 def _validate_identifiers(
     cve: str | None, cwe: str | None
 ) -> tuple[str | None, str | None, list[str]]:
@@ -428,7 +450,16 @@ def _collect_update_changes(  # noqa: PLR0912, PLR0915
             changes["fix_effort"] = fix_effort
 
     breakdown = fields.get("cvss_breakdown")
-    if breakdown is not None:
+    cvss_vector = clean_optional(fields.get("cvss_vector"))
+    if cvss_vector is not None:  # Jitera fork: a CVSS v4.0 rating replaces the v3.1 breakdown
+        rating, vector_errors = read_cvss_vector(cvss_vector)
+        errors.extend(vector_errors)
+        if rating is not None:
+            changes["cvss_vector"] = rating.vector
+            changes["cvss_version"] = CVSS_VERSION
+            changes["cvss"] = rating.score
+            changes["severity"] = rating.severity
+    elif breakdown is not None:
         breakdown_errors = _validate_cvss_breakdown(breakdown)
         errors.extend(breakdown_errors)
         if not breakdown_errors:
@@ -549,6 +580,17 @@ def _rate_dependency_revision(
     breakdown needs its own reasoning. The reasoning alone can be corrected
     when the record already carries the breakdown it explains.
     """
+    if "cvss_vector" in changes:  # Jitera fork
+        return {
+            "success": False,
+            "error": "Validation failed",
+            "errors": [
+                "cvss_vector rates a dynamic finding with CVSS v4.0. A dependency finding "
+                "keeps the CVSS v3.1 form its advisory publishes: re-rate it with "
+                "cvss_breakdown and contextual_cvss_reasoning"
+            ],
+            "report_id": report_id,
+        }
     breakdown = changes.pop("cvss_breakdown", None)
     reasoning = changes.pop("contextual_cvss_reasoning", None)
     if breakdown is None and reasoning is None:
@@ -819,12 +861,13 @@ async def _do_create(
     confidence: str,
     severity_change_conditions: str,
     fix_effort: str,
-    cvss_breakdown: dict[str, str],
+    cvss_breakdown: dict[str, str] | None = None,
     endpoint: str | None,
     method: str | None,
     cve: str | None,
     cwe: str | None,
     code_locations: list[dict[str, Any]] | None,
+    cvss_vector: str | None = None,
     http_exchange_ids: list[str] | None = None,
     confidence_rationale: str | None = None,
     fix_verification: str | None = None,
@@ -868,7 +911,8 @@ async def _do_create(
             f"Invalid fix_effort: {fix_effort!r}. Must be one of: {sorted(_VALID_FIX_EFFORT)}"
         )
 
-    errors.extend(_validate_cvss_breakdown(cvss_breakdown))
+    rating, cvss_errors = _rate_finding(cvss_vector, cvss_breakdown)  # Jitera fork
+    errors.extend(cvss_errors)
 
     parsed_locations = _normalize_code_locations(code_locations)
     if parsed_locations:
@@ -888,13 +932,10 @@ async def _do_create(
     )
     errors.extend(http_exchange_errors)
 
-    if errors:
+    if errors or rating is None:
         return {"success": False, "error": "Validation failed", "errors": errors}
 
-    try:
-        cvss_score, severity, _vector = _calculate_cvss(cvss_breakdown)
-    except ValueError as exc:
-        return {"success": False, "error": "Validation failed", "errors": [str(exc)]}
+    cvss_score, severity, cvss_vector, cvss_version = rating
 
     try:
         from strix.report.state import get_global_report_state
@@ -940,7 +981,9 @@ async def _do_create(
             "severity_change_conditions": severity_change_conditions,
             "fix_effort": fix_effort,
             "cvss": cvss_score,
-            "cvss_breakdown": cvss_breakdown,
+            "cvss_breakdown": None if cvss_version else cvss_breakdown,
+            "cvss_vector": cvss_vector,
+            "cvss_version": cvss_version,
             "endpoint": endpoint,
             "method": method,
             "cve": cve,
@@ -1038,7 +1081,7 @@ async def create_vulnerability_report(
     confidence: str,
     severity_change_conditions: str,
     fix_effort: str,
-    cvss_breakdown: dict[str, str],
+    cvss_vector: str,
     endpoint: str | None = None,
     method: str | None = None,
     cve: str | None = None,
@@ -1084,7 +1127,7 @@ async def create_vulnerability_report(
       Availability impact by itself.
     - Public metadata, internal-looking names or addresses, software
       versions, intended client-side code, and source maps without
-      secrets or restricted source normally have ``C:N``.
+      secrets or restricted source normally have ``VC:N``.
     - Configuration and transport observations require a realistic
       attacker-controlled exploit and direct security impact. Client
       errors, compatibility issues, fingerprinting, and attack-surface
@@ -1135,7 +1178,7 @@ async def create_vulnerability_report(
     - Avoid hedging language; be precise and non-vague.
     - Follow a standard pentest report structure across the fields:
       (1) overview (``description``), (2) severity & CVSS vector
-      (``cvss_breakdown``), (3) affected asset(s) (``target`` /
+      (``cvss_vector``), (3) affected asset(s) (``target`` /
       ``endpoint``), (4) technical details (``technical_analysis``),
       (5) proof of concept (``poc_description`` + ``poc_script_code``),
       (6) impact (``impact``), (7) evidence (``evidence``), and
@@ -1146,47 +1189,48 @@ async def create_vulnerability_report(
     for the full rules around ``fix_before`` / ``fix_after``,
     multi-part fixes, and informational-vs-actionable entries.
 
-    **CVSS breakdown** is an object with all 8 metrics (each a single
-    uppercase letter):
+    **CVSS vector** is a CVSS v4.0 base vector: all 11 base metrics, in
+    this order, each a single uppercase letter. The score and the
+    severity are computed from it (FIRST's scale: Low 0.1-3.9, Medium
+    4.0-6.9, High 7.0-8.9, Critical 9.0-10.0; 0.0 is informational), so
+    you never give a score.
 
-    - ``attack_vector``: ``N`` (Network), ``A`` (Adjacent), ``L``
+    - ``AV`` attack vector: ``N`` (Network), ``A`` (Adjacent), ``L``
       (Local), ``P`` (Physical)
-    - ``attack_complexity``: ``L`` / ``H``
-    - ``privileges_required``: ``N`` / ``L`` / ``H``
-    - ``user_interaction``: ``N`` / ``R``
-    - ``scope``: ``U`` (Unchanged) / ``C`` (Changed)
-    - ``confidentiality`` / ``integrity`` / ``availability``: ``N`` /
-      ``L`` / ``H``
+    - ``AC`` attack complexity: ``L`` / ``H`` (``H`` only when the
+      attack must defeat a security measure, such as guessing a secret)
+    - ``AT`` attack requirements: ``N`` / ``P`` (``P`` when success
+      depends on conditions the attacker does not control, such as
+      winning a race or holding an adversary-in-the-middle position)
+    - ``PR`` privileges required: ``N`` / ``L`` / ``H``
+    - ``UI`` user interaction: ``N`` / ``P`` (Passive) / ``A`` (Active)
+    - ``VC`` / ``VI`` / ``VA``: confidentiality / integrity /
+      availability impact on the vulnerable system: ``H`` / ``L`` /
+      ``N``
+    - ``SC`` / ``SI`` / ``SA``: the same impacts on subsequent systems
+      beyond it: ``H`` / ``L`` / ``N``
 
     Derive the vector from the demonstrated attack, not the finding
     category or a scanner/template severity:
 
-    - ``C:L`` requires actual access to some restricted information.
-      Reconnaissance value alone is ``C:N``. ``C:H`` requires total
+    - ``VC:L`` requires actual access to some restricted information.
+      Reconnaissance value alone is ``VC:N``. ``VC:H`` requires total
       disclosure or limited disclosure with a direct serious impact,
       such as a usable administrator credential or private key.
-    - ``I:L`` requires demonstrated unauthorized, limited modification;
-      ``I:H`` requires total or directly serious modification. Otherwise
-      use ``I:N``.
-    - ``A:L`` requires demonstrated performance degradation or service
-      interruption; ``A:H`` requires complete or directly serious
-      denial of the affected service. Otherwise use ``A:N``.
-    - Use ``S:C`` only when exploitation demonstrably crosses into a
-      component governed by a different security authority. A separate
-      backend, downstream effect, or third-party name is insufficient.
+    - ``VI:L`` requires demonstrated unauthorized, limited modification;
+      ``VI:H`` requires total or directly serious modification.
+      Otherwise use ``VI:N``.
+    - ``VA:L`` requires demonstrated performance degradation or service
+      interruption; ``VA:H`` requires complete or directly serious
+      denial of the affected service. Otherwise use ``VA:N``.
+    - Rate ``SC`` / ``SI`` / ``SA`` above ``N`` only when exploitation
+      demonstrably reaches a system governed by a different security
+      authority. A separate backend, downstream effect, or third-party
+      name is insufficient.
 
     Example::
 
-        {
-            "attack_vector": "N",
-            "attack_complexity": "L",
-            "privileges_required": "N",
-            "user_interaction": "N",
-            "scope": "U",
-            "confidentiality": "H",
-            "integrity": "H",
-            "availability": "H"
-        }
+        CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N
 
     **CVSS calibration** — score the weakness you actually proved, not a
     hypothetical worst case. Most over-rating comes from these mistakes:
@@ -1195,22 +1239,21 @@ async def create_vulnerability_report(
       requires the attacker to already hold a victim secret (a stolen
       session cookie/token, a leaked one-time link, intercepted traffic),
       that acquisition is not free. Do not score it as
-      ``privileges_required:N`` with ``attack_complexity:L`` as if
-      directly reachable, and do not rate a replay-of-captured-secret
+      ``PR:N`` with ``AT:N`` as if directly reachable, and do not rate a replay-of-captured-secret
       issue High/Critical unless the *same* finding demonstrates a
       concrete way to obtain that secret. Issues like a session that
       survives logout or a replayable link are session-management /
       defense-in-depth weaknesses — usually Low/Medium on their own.
-    - **Reserve ``H`` impact for demonstrated broad impact.** ``C:H`` /
-      ``I:H`` require proof of wide or systemic read/write. A single
+    - **Reserve ``H`` impact for demonstrated broad impact.** ``VC:H`` /
+      ``VI:H`` require proof of wide or systemic read/write. A single
       user's data, a read-only information leak, or merely confirming
       that an account / domain / software version *exists* (enumeration)
-      is ``C:L`` (often ``I:N``) — not ``C:H``.
+      is ``VC:L`` (often ``VI:N``) — not ``VC:H``.
     - **Model required position and interaction honestly.** An
       adversary-in-the-middle prerequisite (e.g. cleartext transmission)
       or a required victim action is not guaranteed — reflect it in
-      ``attack_complexity`` / ``user_interaction`` instead of assuming the
-      ideal condition always holds.
+      ``AT:P`` / ``UI:P`` or ``UI:A`` instead of assuming the ideal
+      condition always holds.
 
     **CVE / CWE rules**: pass the bare ID only (``CVE-2024-1234``,
     ``CWE-89``) — no name, no parenthetical. Be 100% certain; if
@@ -1339,7 +1382,9 @@ async def create_vulnerability_report(
             to unauthenticated internet traffic would raise this to
             critical").
         fix_effort: One of ``trivial`` / ``low`` / ``medium`` / ``high``.
-        cvss_breakdown: 8-metric object per the format above.
+        cvss_vector: The CVSS v4.0 base vector per the format above
+            (e.g. ``CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N``).
+            The score and the severity are computed from it.
         endpoint: API path / Git path (e.g. ``/api/login``).
         method: HTTP method when relevant.
         cve: ``CVE-YYYY-NNNNN`` if certain, else omit.
@@ -1526,7 +1571,7 @@ async def create_vulnerability_report(
         confidence_rationale=confidence_rationale,
         severity_change_conditions=severity_change_conditions,
         fix_effort=fix_effort,
-        cvss_breakdown=cvss_breakdown,
+        cvss_vector=cvss_vector,
         endpoint=endpoint,
         method=method,
         cve=cve,
@@ -1566,6 +1611,7 @@ async def update_vulnerability_report(
     confidence_rationale: str | None = None,
     severity_change_conditions: str | None = None,
     fix_effort: str | None = None,
+    cvss_vector: str | None = None,
     cvss_breakdown: dict[str, str] | None = None,
     endpoint: str | None = None,
     method: str | None = None,
@@ -1606,9 +1652,11 @@ async def update_vulnerability_report(
 
     Notes on specific fields:
 
-    - ``cvss_breakdown`` replaces the whole vector. The score and the
-      severity are recalculated from it, so pass all 8 metrics. On a
-      dependency finding it replaces the contextual rating and needs
+    - ``cvss_vector`` replaces the whole CVSS v4.0 vector. The score and
+      the severity are recalculated from it, so pass all 11 base metrics.
+    - A dependency finding is re-rated with ``cvss_breakdown`` instead:
+      the 8 CVSS v3.1 metrics its advisory publishes, as observed in this
+      codebase. It replaces the contextual rating and needs
       ``contextual_cvss_reasoning`` with it. Pass the reasoning alone to
       correct only the explanation of the rating already on file.
     - A dependency finding never carries ``endpoint``, ``method`` or a PoC.
@@ -1616,7 +1664,7 @@ async def update_vulnerability_report(
     - A field that only explains another field is dropped when the field
       it explains changes and you pass no replacement. Pass
       ``confidence_rationale`` with a new ``confidence``, and
-      ``severity_change_conditions`` with a new ``cvss_breakdown``.
+      ``severity_change_conditions`` with a new ``cvss_vector``.
     - ``code_locations`` replaces the whole list. A location carrying
       ``fix_after`` needs ``fix_verification``.
 
@@ -1643,8 +1691,12 @@ async def update_vulnerability_report(
         confidence_rationale: The gap behind a confidence below ``high``.
         severity_change_conditions: What would move the severity now.
         fix_effort: ``trivial`` / ``low`` / ``medium`` / ``high``.
-        cvss_breakdown: All 8 CVSS metrics. Replaces the score and the
+        cvss_vector: All 11 CVSS v4.0 base metrics, as a vector
+            (``CVSS:4.0/AV:N/AC:L/...``). Replaces the score and the
             severity too.
+        cvss_breakdown: Dependency findings only. All 8 CVSS v3.1 metrics
+            of the contextual rating. Replaces the score and the severity
+            too.
         endpoint: Replacement endpoint.
         method: Replacement HTTP method.
         cve: Replacement CVE id.
@@ -1699,6 +1751,7 @@ async def update_vulnerability_report(
         "confidence_rationale": confidence_rationale,
         "severity_change_conditions": severity_change_conditions,
         "fix_effort": fix_effort,
+        "cvss_vector": cvss_vector,
         "cvss_breakdown": cvss_breakdown,
         "endpoint": endpoint,
         "method": method,
@@ -2271,8 +2324,8 @@ async def create_dependency_report(
       does not run on.
 
     Severity comes from ``contextual_cvss_breakdown`` when you provide one
-    (computed exactly like a normal finding's ``cvss_breakdown``), otherwise
-    from ``advisory_cvss``. The reachability level alone never changes the
+    (computed from its CVSS v3.1 metrics, the form advisories publish),
+    otherwise from ``advisory_cvss``. The reachability level alone never changes the
     rating, only prioritization.
 
     **Formatting**: use markdown in text fields (``**bold**``, ``inline
@@ -2352,8 +2405,8 @@ async def create_dependency_report(
             closure, bypass review, preserved behavior, and how each was
             checked.
         contextual_cvss_breakdown: **Required.** Full CVSS v3.1 rating of this
-            CVE **in this codebase** — the same 8-metric object as
-            ``create_vulnerability_report``'s ``cvss_breakdown``:
+            CVE **in this codebase**, the version advisories publish — an
+            8-metric object:
             ``attack_vector`` (N/A/L/P), ``attack_complexity`` (L/H),
             ``privileges_required`` (N/L/H), ``user_interaction`` (N/R),
             ``scope`` (U/C), ``confidentiality`` / ``integrity`` /
