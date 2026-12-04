@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from strix.jitera import brand, dotenv
+from strix.jitera.turn_limits import DEFAULT_TURN_LIMITS, TURN_LIMITS_VAR
 
 
 if TYPE_CHECKING:
@@ -35,6 +36,10 @@ ENV_DEFAULTS: dict[str, str] = {
     # the configured reasoning effort (default "high") was silently dropped and
     # scans hung in reconnaissance. Send it to catalog-unknown models by default.
     "STRIX_FORCE_REASONING_FOR_UNKNOWN": "true",
+    # A soft turn limit for the skills mapping and recon sub-agents carry
+    # (strix/jitera/turn_limits.py): a mapping agent once took 330 of a scan's
+    # 422 model calls and no attack ever started.
+    TURN_LIMITS_VAR: DEFAULT_TURN_LIMITS,
 }
 
 # Upstream features that lead to the upstream vendor's services.
