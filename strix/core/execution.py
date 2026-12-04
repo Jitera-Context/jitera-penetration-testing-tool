@@ -780,6 +780,11 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
 
     outage = OutageRider(agent_id)
     request_log.set_retry_attempt(0)
+    # Jitera fork: with a session to compact, the hooks check before every model call.
+    from strix.jitera import compaction as jitera_compaction
+
+    if session is not None:
+        jitera_compaction.arm(agent_id)
     while True:
         stream: Any = None
         pre_run_items: list[Any] = []
@@ -858,6 +863,18 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
             await coordinator.set_status(agent_id, "stopped")
             await coordinator.trigger_budget_stop()
             raise
+        except jitera_compaction.CompactionDueError as due:
+            # Jitera fork: every finished turn is in the session; compact it and
+            # replay the same call from there.
+            try:
+                compacted = await _compact_session(agent, session, run_config, force=True)
+            except Exception:
+                logger.exception("per-call compaction failed for %s", agent_id)
+                compacted = False
+            jitera_compaction.settle(due, compacted=compacted)
+            logger.info("Compacted %s session before a model call: %s", agent_id, due)
+            input_data = []
+            continue
         except Exception as exc:
             if image_strips < 3 and session is not None and _is_image_rejection(exc):
                 try:

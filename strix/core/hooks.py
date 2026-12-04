@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from agents.lifecycle import RunHooks
 
 from strix.core.agents import BudgetPolicy, coordinator_from_context
+from strix.jitera import compaction as jitera_compaction  # Jitera fork
 from strix.report.state import get_global_report_state, record_tool_call
 
 
@@ -217,6 +218,8 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
         self._pause_if_operator_paused(context)
         if self._budget_policy == "pause":
             self._pause_if_limited(context)
+        # Jitera fork: compaction is checked before every call, not only between cycles.
+        jitera_compaction.before_call(context, self._model, input_items)
         context.context[LLM_TURN_KEY] = int(context.context.get(LLM_TURN_KEY, 0)) + 1
         try:
             self._maybe_warn_turns(context, input_items)
@@ -400,6 +403,7 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
         agent: Agent[dict[str, Any]],
         response: ModelResponse,
     ) -> None:
+        jitera_compaction.after_call(context, response)  # Jitera fork
         report_state = get_global_report_state()
         if report_state is None:
             return
