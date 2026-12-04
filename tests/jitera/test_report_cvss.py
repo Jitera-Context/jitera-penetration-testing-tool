@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from strix.jitera import brand
 from strix.jitera.report_cvss import CVSS_VERSION, read_cvss_vector
 from strix.report.state import ReportState, set_global_report_state
 from strix.tools.reporting.tool import (
@@ -209,6 +210,49 @@ async def test_a_v4_revision_drops_the_v31_breakdown(report_state: ReportState) 
     assert report["cvss_breakdown"] == _CVSS31
     assert "cvss_vector" not in report
     assert "cvss_version" not in report
+
+
+async def test_under_jitera_a_dynamic_finding_is_not_re_rated_in_v31(
+    report_state: ReportState,
+) -> None:
+    brand.activate(brand.JITERA)
+    await _do_create(**_fields(), cvss_vector=_HIGH)
+
+    result = _do_update(
+        report_id="vuln-0001",
+        update_reason="Back to the v3.1 form.",
+        fields={"cvss_breakdown": _CVSS31},
+    )
+
+    assert result["success"] is False
+    assert result["errors"][0].startswith("cvss_breakdown re-rates a dependency finding")
+    assert "re-rate it with cvss_vector" in result["errors"][0]
+    report = report_state.vulnerability_reports[0]
+    assert (report["cvss"], report["cvss_vector"], report["cvss_version"]) == (7.1, _HIGH, "4.0")
+    assert "cvss_breakdown" not in report
+
+
+def test_under_jitera_a_dependency_finding_is_still_re_rated_in_v31(
+    report_state: ReportState,
+) -> None:
+    brand.activate(brand.JITERA)
+    report_id = report_state.add_vulnerability_report(
+        title="CVE-2021-23337 in lodash 4.17.20",
+        severity="high",
+        cvss=7.2,
+        finding_class="dependency_cve",
+        dependency_metadata={"package_name": "lodash", "installed_version": "4.17.20"},
+    )
+
+    result = _do_update(
+        report_id=report_id,
+        update_reason="Only an admin reaches the template.",
+        fields={"cvss_breakdown": _CVSS31, "contextual_cvss_reasoning": "Admin-only input."},
+    )
+
+    assert result["success"] is True
+    metadata = report_state.vulnerability_reports[0]["dependency_metadata"]
+    assert metadata["contextual_cvss_breakdown"] == _CVSS31
 
 
 def test_a_dependency_finding_is_not_rated_with_a_v4_vector(report_state: ReportState) -> None:

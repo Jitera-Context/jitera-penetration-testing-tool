@@ -636,6 +636,24 @@ def _rate_dependency_revision(
     return None
 
 
+from strix.jitera import brand  # noqa: E402  (Jitera fork)
+
+
+def _refuse_v31_rating(report_id: str) -> dict[str, Any]:
+    """Jitera fork: a dynamic finding is rated with CVSS v4.0, so a v3.1
+    breakdown would re-rate it in v3.1 and drop its vector."""
+    return {
+        "success": False,
+        "error": "Validation failed",
+        "errors": [
+            "cvss_breakdown re-rates a dependency finding with CVSS v3.1. "
+            f"Report '{report_id}' is a dynamic finding rated with CVSS v4.0: re-rate it "
+            "with cvss_vector"
+        ],
+        "report_id": report_id,
+    }
+
+
 def _fit_revision_to_class(
     report_state: ReportState,
     report_id: str,
@@ -666,6 +684,8 @@ def _fit_revision_to_class(
     if offending:
         return _reject_cross_class_revision(report_id, matched_class, offending)
     if matched_class == "dynamic":
+        if "cvss_breakdown" in changes and brand.current() is brand.JITERA:
+            return _refuse_v31_rating(report_id)
         return None
     return _rate_dependency_revision(report_id, matched, changes)
 
