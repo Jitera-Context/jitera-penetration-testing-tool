@@ -3,7 +3,7 @@ Why: a ~5-minute staging endpoint stall ending in one 401 killed a two-hour eval
 Upstream-PR: none
 
 diff --git a/strix/core/execution.py b/strix/core/execution.py
-index 6ee732e5909ed16a8c9bd94b2f1e8c2e523bb302..798bbecbf4e68984cfa3e95a04cd75ed1c649b29 100644
+index 6ee732e5909ed16a8c9bd94b2f1e8c2e523bb302..dc460ba72c00a69e3b5065bc74ce7adbb3531289 100644
 --- a/strix/core/execution.py
 +++ b/strix/core/execution.py
 @@ -775,7 +775,16 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
@@ -33,7 +33,7 @@ index 6ee732e5909ed16a8c9bd94b2f1e8c2e523bb302..798bbecbf4e68984cfa3e95a04cd75ed
                  session=session,
                  hooks=hooks,
              )
-@@ -854,6 +864,18 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
+@@ -854,6 +864,20 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
              await coordinator.set_status(agent_id, "stopped")
              await coordinator.trigger_budget_stop()
              raise
@@ -41,7 +41,9 @@ index 6ee732e5909ed16a8c9bd94b2f1e8c2e523bb302..798bbecbf4e68984cfa3e95a04cd75ed
 +            # Jitera fork: every finished turn is in the session; compact it and
 +            # replay the same call from there.
 +            try:
-+                compacted = await _compact_session(agent, session, run_config, force=True)
++                compacted = session is not None and await _compact_session(
++                    agent, session, run_config, force=True
++                )
 +            except Exception:
 +                logger.exception("per-call compaction failed for %s", agent_id)
 +                compacted = False
@@ -52,7 +54,7 @@ index 6ee732e5909ed16a8c9bd94b2f1e8c2e523bb302..798bbecbf4e68984cfa3e95a04cd75ed
          except Exception as exc:
              if image_strips < 3 and session is not None and _is_image_rejection(exc):
                  try:
-@@ -906,6 +928,22 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
+@@ -906,6 +930,22 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
                  if session is not None:
                      input_data = []
                  continue

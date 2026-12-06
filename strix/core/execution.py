@@ -868,7 +868,9 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
             # Jitera fork: every finished turn is in the session; compact it and
             # replay the same call from there.
             try:
-                compacted = await _compact_session(agent, session, run_config, force=True)
+                compacted = session is not None and await _compact_session(
+                    agent, session, run_config, force=True
+                )
             except Exception:
                 logger.exception("per-call compaction failed for %s", agent_id)
                 compacted = False
