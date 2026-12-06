@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/asset_map.py b/strix/jitera/asset_map.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..ac45ba3fdad943e53daa57d7ec2f06ec725aed3d
+index 0000000000000000000000000000000000000000..6055c55f37173e9dbac9e167a844132ad368241d
 --- /dev/null
 +++ b/strix/jitera/asset_map.py
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,367 @@
 +"""The asset list a scan is given (Jitera fork).
 +
 +``JITERA_PENTEST_ASSET_FILE`` names an OpenAPI 3.1 file of the target's entry
@@ -203,8 +203,9 @@ index 0000000000000000000000000000000000000000..ac45ba3fdad943e53daa57d7ec2f06ec
 +                "asset file %s is larger than %d bytes; not read", path, MAX_ASSET_FILE_BYTES
 +            )
 +            return None
++        # A safe loader: the C one where PyYAML has it.
 +        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)  # noqa: S506 (a safe loader)
++        data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)  # noqa: S506  # nosec B506
 +    except (OSError, UnicodeDecodeError, yaml.YAMLError):
 +        logger.warning("asset file %s is unreadable", path, exc_info=True)
 +        return None

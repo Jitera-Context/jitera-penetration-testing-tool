@@ -193,8 +193,9 @@ def _read_yaml(path: Path) -> dict[str, Any] | None:
                 "asset file %s is larger than %d bytes; not read", path, MAX_ASSET_FILE_BYTES
             )
             return None
+        # A safe loader: the C one where PyYAML has it.
         loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-        data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)  # noqa: S506 (a safe loader)
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)  # noqa: S506  # nosec B506
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         logger.warning("asset file %s is unreadable", path, exc_info=True)
         return None
