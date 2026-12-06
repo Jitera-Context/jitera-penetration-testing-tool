@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 from strix.core.paths import RUNS_DIR_NAME  # noqa: E402  (Jitera fork)
 from strix.jitera import brand  # noqa: E402  (Jitera fork)
+from strix.jitera.turn_limits import subagent_turn_limits  # noqa: E402  (Jitera fork)
 
 
 def _resolve_sandbox_image() -> str:
@@ -233,6 +234,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
                     max_budget_usd=getattr(args, "max_budget_usd", None),
                     max_turns=getattr(args, "max_turns", DEFAULT_MAX_TURNS),
                     status_sink=_note_startup_phase,
+                    subagent_turn_limits=subagent_turn_limits(),  # Jitera fork
                 )
             finally:
                 stop_updates.set()

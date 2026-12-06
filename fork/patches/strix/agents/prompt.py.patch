@@ -1,12 +1,20 @@
-Title: Give the agent prompt the scan User-Agent
-Why: The prompt rule below needs the value.
+Title: Give the agent prompt the scan User-Agent and whether the scan has an asset list
+Why: The prompt rule below needs the User-Agent. A scan given an asset list (JITERA_PENTEST_ASSET_FILE, strix/jitera/asset_map.py) loads the asset_map skill and drops the source-mapping playbook, since its code is already mapped.
 Upstream-PR: none
 
 diff --git a/strix/agents/prompt.py b/strix/agents/prompt.py
-index 2eb45bf18189129320a62facfc17eb3c4954db1c..603057c21302bde7a460a95a970d0969a220f1f7 100644
+index 2eb45bf18189129320a62facfc17eb3c4954db1c..24659aed676f7b9cbeefd268617447c6e31b3b1f 100644
 --- a/strix/agents/prompt.py
 +++ b/strix/agents/prompt.py
-@@ -54,6 +54,19 @@ def _resolve_skills(
+@@ -28,6 +28,7 @@ def _resolve_skills(
+     is_whitebox: bool = False,
+     is_root: bool = False,
+     is_diff_scoped: bool = False,
++    has_asset_list: bool = False,
+ ) -> list[str]:
+     """Build the deduped, ordered skills list for the prompt render.
+ 
+@@ -54,14 +55,32 @@ def _resolve_skills(
      ordered.append(f"scan_modes/{scan_mode}")
      if is_diff_scoped:
          ordered.append("scan_modes/diff")
@@ -26,21 +34,61 @@ index 2eb45bf18189129320a62facfc17eb3c4954db1c..603057c21302bde7a460a95a970d0969
      ordered.append("tooling/agent_browser")
      ordered.append("tooling/python")
      ordered.append("analysis/counterevidence")
-@@ -75,6 +88,9 @@ def _resolve_skills(
+     ordered.append("analysis/severity_calibration")
+     if is_root:
+         ordered.append("coordination/root_agent")
++    # Jitera fork: a scan given an asset list works from it, and its code is
++    # already mapped, so the source-mapping playbook stays out.
++    if has_asset_list:
++        ordered.append("coordination/asset_map")
+     if is_whitebox:
+-        ordered.append("coordination/source_aware_whitebox")
++        if not has_asset_list:
++            ordered.append("coordination/source_aware_whitebox")
+         ordered.append("custom/source_aware_sast")
+         ordered.append("analysis/source_aware_discovery")
+         ordered.append("analysis/fix_verification")
+@@ -75,6 +94,10 @@ def _resolve_skills(
      return deduped
  
  
 +from strix.jitera import brand  # noqa: E402  (Jitera fork)
++from strix.jitera.asset_map import load_asset_map  # noqa: E402  (Jitera fork)
 +
 +
  def render_system_prompt(
      *,
      skills: list[str] | None = None,
-@@ -131,6 +147,7 @@ def render_system_prompt(
+@@ -106,6 +129,7 @@ def render_system_prompt(
+             ),
+         )
+ 
++        asset_list = load_asset_map() is not None  # Jitera fork
+         shared = {
+             name.split("/")[-1]
+             for name in _resolve_skills(
+@@ -114,6 +138,7 @@ def render_system_prompt(
+                 is_whitebox=is_whitebox,
+                 is_root=is_root,
+                 is_diff_scoped=is_diff_scoped,
++                has_asset_list=asset_list,
+             )
+         }
+         skills_to_load = _resolve_skills(
+@@ -122,6 +147,7 @@ def render_system_prompt(
+             is_whitebox=is_whitebox,
+             is_root=is_root,
+             is_diff_scoped=is_diff_scoped,
++            has_asset_list=asset_list,
+         )
+         skill_content = load_skills(
+             skills_to_load, supports_images=supports_images, coverage_tools=coverage_tools
+@@ -131,6 +157,8 @@ def render_system_prompt(
          # Skills every agent of this kind loads come first, so siblings share them
          # as a cached prefix; the ones the caller asked for vary and go after.
          rendered = env.get_template("system_prompt.jinja").render(
 +            scan_user_agent=brand.current().scan_user_agent(""),
++            asset_list=asset_list,
              shared_skill_names=[name for name in skill_content if name in shared],
              requested_skill_names=[name for name in skill_content if name not in shared],
              available_skills=get_available_skills(),

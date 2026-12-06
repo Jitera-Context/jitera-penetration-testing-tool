@@ -1,0 +1,62 @@
+Title: Add tests/jitera/testdata/asset_list/asyncapi.yaml
+Why: Jitera code with no upstream version
+Upstream-PR: none
+
+diff --git a/tests/jitera/testdata/asset_list/asyncapi.yaml b/tests/jitera/testdata/asset_list/asyncapi.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6421b673056902de863c0c8614dfc0a08cdab69
+--- /dev/null
++++ b/tests/jitera/testdata/asset_list/asyncapi.yaml
+@@ -0,0 +1,52 @@
++asyncapi: "3.0.0"
++info:
++  title: shop.example.com
++  version: "shop-api@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, web@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, authkit@cccccccccccccccccccccccccccccccccccccccc, legacy@dddddddddddddddddddddddddddddddddddddddd, broken@eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
++servers:
++  shop_example_com:
++    host: shop.example.com
++    protocol: wss
++  api_shop_example_com:
++    host: api.shop.example.com
++    protocol: wss
++channels:
++  notices:
++    address: "/ws/notices"
++    description: "Live notices"
++    servers:
++      - "$ref": "#/servers/api_shop_example_com"
++    messages:
++      notice:
++        name: notice
++    tags:
++      - name: "shop api"
++      - name: websocket
++  wsLegacyWs:
++    address: "/legacy/ws"
++    description: "Not reviewed: found by OWASP Noir"
++    servers:
++      - "$ref": "#/servers/shop_example_com"
++    tags:
++      - name: legacy
++      - name: websocket
++      - name: unreviewed
++operations:
++  notices_send:
++    action: send
++    channel:
++      "$ref": "#/channels/notices"
++    messages:
++      - "$ref": "#/channels/notices/messages/notice"
++    security:
++      - "$ref": "#/components/securitySchemes/session"
++  wsLegacyWs_receive:
++    action: receive
++    channel:
++      "$ref": "#/channels/wsLegacyWs"
++components:
++  securitySchemes:
++    session:
++      type: httpApiKey
++      name: sid
++      in: cookie
++      description: "signed-in customer; browser session"

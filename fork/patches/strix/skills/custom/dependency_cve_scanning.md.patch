@@ -1,0 +1,19 @@
+Title: the contextual CVSS of a dependency is no longer called the same object as a normal finding's
+Why: Jitera rates a normal finding with a CVSS v4.0 vector, while a dependency keeps the CVSS v3.1 form its advisory publishes
+Upstream-PR: none
+
+diff --git a/strix/skills/custom/dependency_cve_scanning.md b/strix/skills/custom/dependency_cve_scanning.md
+index 5e831627223c4cc3566dbedd398fc0857703e12d..27652c7a9c3dde0904f3ef05c99e752bc60df145 100644
+--- a/strix/skills/custom/dependency_cve_scanning.md
++++ b/strix/skills/custom/dependency_cve_scanning.md
+@@ -280,8 +280,8 @@ findings and rejects empty PoC fields):
+ 
+ The published score rates the CVE in the abstract. `contextual_cvss_breakdown`
+ rates it **here**, in this codebase, and every dependency report must carry
+-one. It is the same 8-metric CVSS v3.1 object as a
+-normal finding's `cvss_breakdown` (`attack_vector`, `attack_complexity`,
++one. It is an 8-metric CVSS v3.1 object, the version advisories publish
++(`attack_vector`, `attack_complexity`,
+ `privileges_required`, `user_interaction`, `scope`, `confidentiality`,
+ `integrity`, `availability`). You never pass a score: the contextual score and
+ vector are computed from the breakdown, and when you provide one it determines

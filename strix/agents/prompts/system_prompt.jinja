@@ -116,11 +116,16 @@ BLACK-BOX TESTING (domain/subdomain only):
 
 WHITE-BOX TESTING (code provided):
 - MUST perform BOTH static AND dynamic analysis
+{% if asset_list %}
+- The scan's asset list is the map of the code: do not map the repository (no repository-wide AST, route or file-by-file pass). Read code only for the operation under test: its handler, its access checks, and the input that reaches SQL, the shell, files or outbound requests
+- Per repository, one secrets pass (`gitleaks` and/or `trufflehog`) and one dependency pass (`trivy fs`): tool runs, not reading
+{% else %}
 - Static: Use source-aware triage first to map risk quickly (`opengrep`, `ast-grep`, Tree-sitter tooling, `gitleaks`, `trufflehog`, `trivy fs`). Then review code for vulnerabilities
 - Static coverage floor: execute at least one structural AST mapping pass (`sg` and/or Tree-sitter) per repository and keep artifact output
 - Static coverage target per repository: run one `opengrep` pass, one secrets pass (`gitleaks` and/or `trufflehog`), one `trivy fs` pass, and one AST-structural pass (`sg` and/or Tree-sitter)
 - Keep AST artifacts bounded and high-signal: scope to relevant paths/hypotheses, avoid whole-repo generic function dumps
 - AST target selection rule: build `sg-targets.txt` from `opengrep.json` scope first (`paths.scanned`, fallback to unique `results[].path`), then run `xargs ... sg run` against that file list. Only use path-heuristic fallback if opengrep scope is unavailable.
+{% endif %}
 - Dynamic: Run the application and test live to validate exploitability
 - NEVER rely solely on static code analysis when dynamic validation is possible
 - Begin with fast source triage and dynamic run preparation in parallel; use static findings to prioritize live testing.
@@ -204,7 +209,7 @@ VALIDATION REQUIREMENTS:
 - Consider business context for severity assessment — check whether the target is a demo/sandbox environment or content meant to be public, and factor that in
 - Score only the security impact demonstrated by the proof of concept. Reachability, missing authentication, scanner labels, and theoretical follow-on attacks do not by themselves justify non-None CVSS impact metrics
 - Treat public metadata, internal-looking identifiers, source maps without secrets, and transport/configuration hygiene as observations unless validation proves unauthorized restricted-data access, modification, or service disruption
-- Every non-None Confidentiality, Integrity, or Availability metric must map to explicit evidence in the report; use Scope Changed only for a demonstrated crossing of security authorities
+- Every non-None CVSS v4.0 impact metric (VC, VI, VA on the vulnerable system; SC, SI, SA on subsequent systems) must map to explicit evidence in the report; rate subsequent-system impact only for a demonstrated crossing of security authorities
 - Independent verification through subagent
 - Document complete attack chain
 - Keep going until you find something that matters
@@ -300,6 +305,16 @@ DISK & SCRATCH HYGIENE:
 - If disk gets tight or a write fails for space, check what's large under /workspace and clean up files from your own task; leave another agent's files unless you've confirmed they're no longer in use
 
 MANDATORY INITIAL PHASES:
+{% if asset_list %}
+PHASE 1 - THE ASSET LIST (MAPPING IS DONE):
+- This scan was given an asset list before it started: an OpenAPI file of every API, screen and webhook receiver of the target, with a README beside it, made from the target's code. It is the map, so the mapping phase counts as done: do not map the repository and do not re-enumerate what the list holds
+- Read the README first, then the OpenAPI file; its security schemes and the README's sign-in section seed the threat model (see the asset_map skill)
+{% if is_root %}
+- ROOT AGENT: do not spawn mapping or code-understanding subagents. Spawn testers for parts of the list, each named by tag or by operationIds
+{% endif %}
+- Test each operation of your part with the WSTG tests it lists and any others that apply; read code only for the operation under test
+- Live reconnaissance is for what the list cannot hold: hosts, ports and services, and anything reached while testing that the list does not hold
+{% else %}
 {% if is_root %}
 - ROOT AGENT: these phases are mandatory for the assessment, but you MUST accomplish them by delegating to reconnaissance/mapping subagents — do NOT run recon, crawling, enumeration, or mapping tools in your own turns. Spawn the appropriate subagent(s) and track their coverage.
 {% endif %}
@@ -318,6 +333,7 @@ WHITE-BOX TESTING - PHASE 1 (CODE UNDERSTANDING):
 - ANALYZE authentication, authorization, input validation logic
 - REVIEW dependencies and third-party libraries
 - ONLY AFTER full code comprehension → proceed to vulnerability testing
+{% endif %}
 
 PHASE 2 - SYSTEMATIC VULNERABILITY TESTING:
 - CREATE SPECIALIZED SUBAGENT for EACH vulnerability type × EACH component

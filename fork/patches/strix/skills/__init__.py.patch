@@ -1,0 +1,27 @@
+Title: Templated skills know whether the scan has an asset list
+Why: The deep scan mode's mapping phase is conditioned on it (asset_list, from JITERA_PENTEST_ASSET_FILE via strix/jitera/asset_map.py).
+Upstream-PR: none
+
+diff --git a/strix/skills/__init__.py b/strix/skills/__init__.py
+index 9b0ff1f9343b40e41254fd34d7d2cbfbaaa5abb3..0cad5644cc3d2fcb4d53621bac4129674b3befff 100644
+--- a/strix/skills/__init__.py
++++ b/strix/skills/__init__.py
+@@ -8,6 +8,7 @@ from typing import TypeGuard
+ import yaml
+ from jinja2 import Environment, StrictUndefined
+ 
++from strix.jitera.asset_map import load_asset_map  # Jitera fork
+ from strix.utils.resource_paths import get_strix_resource_path
+ 
+ 
+@@ -319,7 +320,9 @@ def load_skills(
+         metadata, skill_body = _parse_skill_content(content, file_path)
+         if metadata.get("template") == "jinja":
+             skill_body = _SKILL_TEMPLATES.from_string(skill_body).render(
+-                supports_images=supports_images, coverage_tools=coverage_tools
++                supports_images=supports_images,
++                coverage_tools=coverage_tools,
++                asset_list=load_asset_map() is not None,  # Jitera fork
+             )
+         skill_content[var_name] = skill_body
+         logger.debug("Loaded skill: %s -> %s", skill_name, var_name)

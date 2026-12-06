@@ -87,6 +87,8 @@ UPDATABLE_REPORT_FIELDS = frozenset(
         "fix_effort",
         "cvss",
         "cvss_breakdown",
+        "cvss_vector",
+        "cvss_version",
         "endpoint",
         "method",
         "cve",
@@ -98,6 +100,7 @@ UPDATABLE_REPORT_FIELDS = frozenset(
         "owasp_api",
         "owasp_llm",
         "http_exchange_ids",
+        "evidence_items",
         "fix_verification",
         "fix_pr_body",
     }
@@ -115,6 +118,9 @@ _DEPENDENT_REPORT_FIELDS: dict[str, tuple[str, ...]] = {
     "confidence": ("confidence_rationale",),
     "severity": ("severity_change_conditions",),
     "cvss": ("cvss_breakdown",),
+    # Jitera fork: a rating comes from a CVSS v4.0 vector or a v3.1 breakdown, never both.
+    "cvss_vector": ("cvss_breakdown",),
+    "cvss_breakdown": ("cvss_vector", "cvss_version"),
     "code_locations": ("fix_verification",),
 }
 
@@ -354,6 +360,8 @@ class ReportState:
         fix_effort: str | None = None,
         cvss: float | None = None,
         cvss_breakdown: dict[str, str] | None = None,
+        cvss_vector: str | None = None,
+        cvss_version: str | None = None,
         endpoint: str | None = None,
         method: str | None = None,
         cve: str | None = None,
@@ -368,6 +376,7 @@ class ReportState:
         wstg: list[str] | None = None,
         owasp_api: list[str] | None = None,
         owasp_llm: list[str] | None = None,
+        evidence_items: list[dict[str, Any]] | None = None,
         dependency_metadata: dict[str, str] | None = None,
         agent_id: str | None = None,
         agent_name: str | None = None,
@@ -413,6 +422,10 @@ class ReportState:
             report["cvss"] = cvss
         if cvss_breakdown:
             report["cvss_breakdown"] = cvss_breakdown
+        if cvss_vector:
+            report["cvss_vector"] = cvss_vector
+        if cvss_version:
+            report["cvss_version"] = cvss_version
         if endpoint:
             report["endpoint"] = endpoint.strip()
         if method:
@@ -435,6 +448,8 @@ class ReportState:
             report["owasp_llm"] = owasp_llm
         if http_exchange_ids:
             report["http_exchange_ids"] = http_exchange_ids
+        if evidence_items:
+            report["evidence_items"] = evidence_items
         if fix_verification:
             report["fix_verification"] = fix_verification.strip()
         if fix_pr_body:

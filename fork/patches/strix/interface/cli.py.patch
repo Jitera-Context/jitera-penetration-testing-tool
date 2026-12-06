@@ -1,17 +1,18 @@
-Title: Scan panels/paths name the brand; the run carries the --reasoning-effort parameter
-Why: The start, live-status and final-report panels were titled STRIX; the Output line and sandbox-image error printed hard-coded strix_runs/ and ~/.strix paths. Also: carries --reasoning-effort into the non-interactive run's scan_config (strix/jitera/reasoning.py).
+Title: Scan panels/paths name the brand; the run carries the --reasoning-effort parameter and the sub-agent turn limits
+Why: The start, live-status and final-report panels were titled STRIX; the Output line and sandbox-image error printed hard-coded strix_runs/ and ~/.strix paths. Also: carries --reasoning-effort into the non-interactive run's scan_config (strix/jitera/reasoning.py), and passes STRIX_SUBAGENT_TURN_LIMITS to run_strix_scan, which takes per-skill limits upstream's CLI never set (strix/jitera/turn_limits.py).
 Upstream-PR: none
 
 diff --git a/strix/interface/cli.py b/strix/interface/cli.py
-index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..e7a8908b0159eced9858de39eed2e3cea7fc913c 100644
+index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..8da0874195de0410a15cdfa1bf88d32f03de6162 100644
 --- a/strix/interface/cli.py
 +++ b/strix/interface/cli.py
-@@ -29,11 +29,16 @@ from .utils import (
+@@ -29,11 +29,17 @@ from .utils import (
  logger = logging.getLogger(__name__)
  
  
 +from strix.core.paths import RUNS_DIR_NAME  # noqa: E402  (Jitera fork)
 +from strix.jitera import brand  # noqa: E402  (Jitera fork)
++from strix.jitera.turn_limits import subagent_turn_limits  # noqa: E402  (Jitera fork)
 +
 +
  def _resolve_sandbox_image() -> str:
@@ -24,7 +25,7 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..e7a8908b0159eced9858de39eed2e3ce
          )
      return image
  
-@@ -58,7 +63,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -58,7 +64,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
      results_text = Text()
      results_text.append("Output", style="dim")
      results_text.append("  ")
@@ -33,7 +34,7 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..e7a8908b0159eced9858de39eed2e3ce
  
      note_text = Text()
      note_text.append("\n\n", style="dim")
-@@ -73,7 +78,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -73,7 +79,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
              results_text,
              note_text,
          ),
@@ -42,7 +43,7 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..e7a8908b0159eced9858de39eed2e3ce
          title_align="left",
          border_style="#22c55e",
          padding=(1, 2),
-@@ -98,6 +103,8 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -98,6 +104,8 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
          "scope_mode": getattr(args, "scope_mode", "auto"),
          "diff_base": getattr(args, "diff_base", None),
          "resume_instruction": getattr(args, "user_explicit_instruction", None) or "",
@@ -51,7 +52,7 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..e7a8908b0159eced9858de39eed2e3ce
      }
  
      report_state = ReportState(args.run_name)
-@@ -181,7 +188,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -181,7 +189,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
  
          return Panel(
              status_text,
@@ -60,7 +61,15 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..e7a8908b0159eced9858de39eed2e3ce
              title_align="left",
              border_style="#22c55e",
              padding=(1, 2),
-@@ -249,7 +256,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -226,6 +234,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+                     max_budget_usd=getattr(args, "max_budget_usd", None),
+                     max_turns=getattr(args, "max_turns", DEFAULT_MAX_TURNS),
+                     status_sink=_note_startup_phase,
++                    subagent_turn_limits=subagent_turn_limits(),  # Jitera fork
+                 )
+             finally:
+                 stop_updates.set()
+@@ -249,7 +258,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
                  "\n\n",
                  report_state.final_scan_result,
              ),

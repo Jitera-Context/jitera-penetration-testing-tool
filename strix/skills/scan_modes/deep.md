@@ -1,6 +1,7 @@
 ---
 name: deep
 description: Exhaustive security assessment with maximum coverage, depth, and vulnerability chaining
+template: jinja
 ---
 
 # Deep Testing Mode
@@ -13,6 +14,14 @@ Thorough understanding before exploitation. Test every parameter, every endpoint
 
 ## Phase 1: Exhaustive Reconnaissance
 
+{% if asset_list %}
+**Asset list given**
+- The scan's asset list is the map of the code and of every API, screen and webhook it serves, so the repository mapping is done: do not map the repository or re-enumerate what the list holds
+- Read code only for the operation under test: its handler, its access checks, and the input that reaches SQL, the shell, files or outbound requests
+- Per repository, one secrets pass (`gitleaks` and/or `trufflehog`) and one dependency pass (`trivy fs`): tool runs, not reading
+- For quick CVE lookups on a named product/version, use `vulnx search <query>`
+  (ProjectDiscovery's CVE database) before falling back to web_search
+{% else %}
 **Whitebox (source available)**
 - Map every file, module, and code path in the repository
 - Start with broad source-aware triage (`opengrep`, `ast-grep`, `gitleaks`, `trufflehog`, `trivy fs`) and use outputs to drive deep review
@@ -32,6 +41,7 @@ Thorough understanding before exploitation. Test every parameter, every endpoint
 - Check all dependency versions and repository risks against CVE/misconfiguration data
 - For quick CVE lookups on a named product/version, use `vulnx search <query>`
   (ProjectDiscovery's CVE database) before falling back to web_search
+{% endif %}
 
 **Blackbox (no source)**
 - Exhaustive subdomain enumeration with multiple sources and tools

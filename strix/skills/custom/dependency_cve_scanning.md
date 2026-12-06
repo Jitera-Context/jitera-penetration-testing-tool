@@ -280,8 +280,8 @@ findings and rejects empty PoC fields):
 
 The published score rates the CVE in the abstract. `contextual_cvss_breakdown`
 rates it **here**, in this codebase, and every dependency report must carry
-one. It is the same 8-metric CVSS v3.1 object as a
-normal finding's `cvss_breakdown` (`attack_vector`, `attack_complexity`,
+one. It is an 8-metric CVSS v3.1 object, the version advisories publish
+(`attack_vector`, `attack_complexity`,
 `privileges_required`, `user_interaction`, `scope`, `confidentiality`,
 `integrity`, `availability`). You never pass a score: the contextual score and
 vector are computed from the breakdown, and when you provide one it determines

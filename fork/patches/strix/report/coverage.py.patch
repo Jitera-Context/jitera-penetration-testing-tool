@@ -1,12 +1,20 @@
-Title: Report recognises how agents write up query-language injection
-Why: Upstream added the query_language_injection skill without its phrasings, so reports could claim the class was never tested. Upstream's own test_report_coverage fails on it.
+Title: Report recognises how agents write up query-language injection, and a row keyed by a WSTG test of a class
+Why: Upstream added the query_language_injection skill without its phrasings, so reports could claim the class was never tested. Upstream's own test_report_coverage fails on it. Jitera keys coverage rows by WSTG 4.2 test ids, which no phrasing matches, so the gap check also reads the skill's WSTG tests (strix/jitera/coverage_wstg.py), from rows recorded by an agent that carries the skill.
 Upstream-PR: none
 
 diff --git a/strix/report/coverage.py b/strix/report/coverage.py
-index c519853accc64db9853040ebcbe1be00afb56c2b..3935be1999cd03c486a490affa51f40db68635e4 100644
+index c519853accc64db9853040ebcbe1be00afb56c2b..1823a2f4540bce3a4a70a4f9396b753c567d566a 100644
 --- a/strix/report/coverage.py
 +++ b/strix/report/coverage.py
-@@ -122,6 +122,16 @@ _SKILL_PHRASINGS: dict[str, tuple[str, ...]] = {
+@@ -32,6 +32,7 @@ import logging
+ from datetime import UTC, datetime
+ from typing import TYPE_CHECKING, Any
+ 
++from strix.jitera.coverage_wstg import wstg_tested_skills  # Jitera fork
+ from strix.report.writer import atomic_write_text
+ from strix.skills import get_available_skills
+ 
+@@ -122,6 +123,16 @@ _SKILL_PHRASINGS: dict[str, tuple[str, ...]] = {
          "rfi",
      ),
      "prototype_pollution": ("prototype pollution",),
@@ -23,3 +31,18 @@ index c519853accc64db9853040ebcbe1be00afb56c2b..3935be1999cd03c486a490affa51f40d
      "race_conditions": ("race condition", "toctou"),
      "rce": ("rce", "remote code execution", "code execution", "command injection"),
      "semantic_confusion": (
+@@ -249,10 +260,14 @@ def skill_coverage_gaps(
+                 carriers.setdefault(leaf, []).append(str(agent["agent_name"]))
+ 
+     gaps: list[dict[str, Any]] = []
++    # Jitera fork: a row keyed by a WSTG test of a class its agent carries records it too.
++    wstg_tested = wstg_tested_skills(entries, agents)
+     for skill, agent_names in sorted(carriers.items()):
+         phrasings = _skill_phrasings(skill)
+         if any(_entry_is_about(entry, phrasings) for entry in entries):
+             continue
++        if skill in wstg_tested:
++            continue
+         gaps.append(
+             {
+                 "kind": "unrecorded_risk_class",
