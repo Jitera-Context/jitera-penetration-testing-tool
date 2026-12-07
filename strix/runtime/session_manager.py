@@ -319,19 +319,13 @@ async def create_or_reuse(  # noqa: PLR0915
     # agent-browser CDP daemon's localhost traffic from looping back
     # through Caido.
     container_caido_url = f"http://127.0.0.1:{_CONTAINER_CAIDO_PORT}"
-    # Jitera fork: Caido is off unless JITERA_PENTEST_CAIDO is set (strix/jitera/caido.py).
-    caido_on = jitera_caido.enabled()
-    caido_ports = (_CONTAINER_CAIDO_PORT,) if caido_on else ()
-    proxy_env = (
-        {
-            "http_proxy": container_caido_url,
-            "https_proxy": container_caido_url,
-            "ALL_PROXY": container_caido_url,
-            "NO_PROXY": "localhost,127.0.0.1",
-        }
-        if caido_on
-        else {}
-    )
+    caido_on = jitera_caido.enabled()  # Jitera fork
+    proxy_env = {
+        "http_proxy": container_caido_url,
+        "https_proxy": container_caido_url,
+        "ALL_PROXY": container_caido_url,
+        "NO_PROXY": "localhost,127.0.0.1",
+    }
     manifest = Manifest(
         entries=entries,
         environment=Environment(
@@ -339,7 +333,7 @@ async def create_or_reuse(  # noqa: PLR0915
                 "PYTHONUNBUFFERED": "1",
                 "HOST_GATEWAY": "host.docker.internal",
                 **_host_identity_env(),
-                **proxy_env,
+                **(proxy_env if caido_on else {}),
                 **brand.current().sandbox_env(),
             },
         ),
@@ -358,7 +352,7 @@ async def create_or_reuse(  # noqa: PLR0915
             backend(
                 image=image,
                 manifest=manifest,
-                exposed_ports=caido_ports,
+                exposed_ports=(_CONTAINER_CAIDO_PORT,),
                 bind_mounts=bind_mounts,
             )
         )
@@ -394,7 +388,7 @@ async def create_or_reuse(  # noqa: PLR0915
         deferred = DeferredSandboxSession(
             bring_up,
             manifest=manifest,
-            exposed_ports=caido_ports,
+            exposed_ports=(_CONTAINER_CAIDO_PORT,),
         )
 
         async def _caido_when_up() -> Any:

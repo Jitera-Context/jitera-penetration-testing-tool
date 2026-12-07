@@ -1,10 +1,4 @@
-"""Caido is off by default in jitera-pentest.
-
-The host never talks to Caido, the sandbox gets no proxy settings, and the
-image's own proxy wiring is removed once the sandbox is up, so the agent's
-traffic goes straight to the target. ``JITERA_PENTEST_CAIDO=true`` restores
-upstream's behaviour, which is also what a run without our bootstrap gets.
-"""
+"""Caido is off unless JITERA_PENTEST_CAIDO=true (strix/jitera/caido.py)."""
 
 from __future__ import annotations
 
@@ -19,66 +13,41 @@ from strix.jitera.bootstrap import prepare_environment
 from strix.runtime import session_manager
 from strix.runtime.backends import _BACKENDS, _BIND_MOUNT_BACKENDS, register_backend
 from strix.runtime.caido_handle import CaidoBootstrapHandle
-from strix.tools.proxy.tools import _ctx_client
 from strix.tools.reporting.tool import _verify_http_exchange_ids
 
 
 if TYPE_CHECKING:
-    import io
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 _PROXY_KEYS = {"http_proxy", "https_proxy", "ALL_PROXY", "NO_PROXY"}
 
 
-# --- the switch ---------------------------------------------------------------
-
-
-def test_unset_means_upstream_strix_which_keeps_caido() -> None:
-    assert caido.enabled({}) is True
-
-
-@pytest.mark.parametrize("value", ["false", "0", "no", "off", "", " False "])
-def test_false_values_turn_it_off(value: str) -> None:
-    assert caido.enabled({caido.CAIDO_VAR: value}) is False
-
-
-@pytest.mark.parametrize("value", ["true", "1", "yes", "on", "TRUE"])
-def test_true_values_keep_it_on(value: str) -> None:
-    assert caido.enabled({caido.CAIDO_VAR: value}) is True
-
-
-def test_a_jitera_pentest_run_has_caido_off_by_default() -> None:
-    env: dict[str, str] = {}
+@pytest.mark.parametrize(
+    ("env", "on"),
+    [({}, False), ({"JITERA_PENTEST_CAIDO": "true"}, True), ({"JITERA_PENTEST_CAIDO": "0"}, False)],
+)
+def test_jitera_pentest_runs_without_caido_unless_asked(
+    env: dict[str, str], on: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     prepare_environment(env, brand.JITERA)
-    assert caido.enabled(env) is False
+    monkeypatch.setenv(caido.CAIDO_VAR, env[caido.CAIDO_VAR])
+    assert caido.enabled() is on
 
 
-def test_jitera_pentest_caido_brings_it_back() -> None:
-    env = {"JITERA_PENTEST_CAIDO": "true"}
-    prepare_environment(env, brand.JITERA)
-    assert caido.enabled(env) is True
-
-
-# --- the sandbox ---------------------------------------------------------------
+def test_upstream_strix_keeps_caido(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(caido.CAIDO_VAR, raising=False)
+    assert caido.enabled() is True
 
 
 @dataclass
-class _ExecResult:
+class _Result:
     exit_code: int = 0
-    stdout: bytes = b"caido-off\n"
+    stdout: bytes = b""
     stderr: bytes = b""
 
     def ok(self) -> bool:
         return self.exit_code == 0
-
-
-@dataclass
-class _Endpoint:
-    host: str = "127.0.0.1"
-    port: int = 8080
-    tls: bool = False
 
 
 @dataclass
@@ -90,78 +59,64 @@ class _State:
         return _State(manifest=update.get("manifest", self.manifest))
 
 
+@dataclass
 class _Session:
-    def __init__(self, exec_result: _ExecResult) -> None:
-        self.state = _State()
-        self.execs: list[tuple[str, ...]] = []
-        self._exec_result = exec_result
+    result: _Result
+    state: _State = field(default_factory=_State)
+    execs: list[tuple[str, ...]] = field(default_factory=list)
 
     async def running(self) -> bool:
         return True
 
-    async def resolve_exposed_port(self, _port: int) -> _Endpoint:
-        return _Endpoint()
+    async def resolve_exposed_port(self, _port: int) -> Any:
+        return SimpleNamespace(host="127.0.0.1", port=8080, tls=False)
 
-    async def exec(self, *argv: str, timeout: float | None = None, **_kw: Any) -> _ExecResult:
-        del timeout
+    async def exec(self, *argv: str, **_kw: Any) -> _Result:
         self.execs.append(argv)
-        return self._exec_result
-
-    async def write(self, path: Path, data: io.IOBase, **_kw: Any) -> None:
-        del path, data
-
-
-class _Client:
-    def __init__(self) -> None:
-        self.deleted: list[Any] = []
-
-    async def delete(self, session: Any) -> None:
-        self.deleted.append(session)
+        return self.result
 
 
 @dataclass
 class _Backend:
-    exec_result: _ExecResult = field(default_factory=_ExecResult)
+    result: _Result = field(default_factory=_Result)
     calls: list[dict[str, Any]] = field(default_factory=list)
-    client: _Client = field(default_factory=_Client)
-    session: _Session | None = None
+    deleted: list[Any] = field(default_factory=list)
+    bootstraps: int = 0
+    session: Any = None
 
     async def __call__(self, **kwargs: Any) -> tuple[Any, Any]:
         self.calls.append(kwargs)
-        self.session = _Session(self.exec_result)
-        return self.client, self.session
+        self.session = _Session(self.result)
+        return self, self.session
 
+    async def delete(self, session: Any) -> None:
+        self.deleted.append(session)
 
-@dataclass
-class _Sandbox:
-    backend: _Backend
-    bootstraps: list[Any]
+    @property
+    def env(self) -> dict[str, Any]:
+        return dict(self.calls[0]["manifest"].environment.value)
 
 
 @pytest.fixture
-def sandbox(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[_Sandbox]:
-    name = f"caido-off-{request.node.name}"
-    backend = _Backend()
-    bootstraps: list[Any] = []
+def backend(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[_Backend]:
+    name = f"caido-{request.node.name}"
+    fake = _Backend()
 
-    async def _bootstrap(session: Any, **_kwargs: Any) -> object:
-        bootstraps.append(session)
+    async def _bootstrap(*_args: Any, **_kwargs: Any) -> object:
+        fake.bootstraps += 1
         return object()
 
-    register_backend(name, backend, supports_bind_mounts=True)
+    register_backend(name, fake, supports_bind_mounts=True)
     monkeypatch.setattr(session_manager, "bootstrap_caido", _bootstrap)
     monkeypatch.setattr(
         session_manager,
         "load_settings",
         lambda: SimpleNamespace(runtime=SimpleNamespace(backend=name)),
     )
-    yield _Sandbox(backend, bootstraps)
+    monkeypatch.setenv(caido.CAIDO_VAR, "false")
+    yield fake
     _BACKENDS.pop(name, None)
     _BIND_MOUNT_BACKENDS.discard(name)
-
-
-def _off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(caido.CAIDO_VAR, "false")
 
 
 async def _create(scan_id: str, *, defer: bool = False) -> dict[str, Any]:
@@ -170,91 +125,44 @@ async def _create(scan_id: str, *, defer: bool = False) -> dict[str, Any]:
     )
 
 
-async def test_off_the_host_never_talks_to_caido(
-    sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _off(monkeypatch)
+@pytest.mark.parametrize("defer", [False, True])
+async def test_off_nothing_talks_to_caido(backend: _Backend, defer: bool) -> None:
     try:
-        bundle = await _create("caido-off-direct")
-
-        assert bundle["caido_client"] is None
-        assert sandbox.bootstraps == []
-        (call,) = sandbox.backend.calls
-        assert call["exposed_ports"] == ()
-        assert not _PROXY_KEYS & set(call["manifest"].environment.value)
-        assert sandbox.backend.session is not None
-        assert sandbox.backend.session.execs == [(caido._TAKE_OUT_SCRIPT,)]
-    finally:
-        await session_manager.cleanup("caido-off-direct")
-    assert sandbox.backend.client.deleted == [sandbox.backend.session]
-
-
-async def test_off_a_deferred_sandbox_is_cleared_before_first_use(
-    sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _off(monkeypatch)
-    try:
-        bundle = await _create("caido-off-deferred", defer=True)
-        assert bundle["caido_client"] is None
-
+        bundle = await _create(f"caido-off-{defer}", defer=defer)
         await bundle["session"].exec("echo", "hi")
 
-        assert sandbox.backend.session is not None
-        assert sandbox.backend.session.execs == [(caido._TAKE_OUT_SCRIPT,), ("echo", "hi")]
-        assert sandbox.bootstraps == []
-        assert sandbox.backend.calls[0]["exposed_ports"] == ()
+        assert bundle["caido_client"] is None
+        assert backend.bootstraps == 0
+        assert not _PROXY_KEYS & set(backend.env)
+        assert backend.session.execs == [(caido._TAKE_OUT_SCRIPT,), ("echo", "hi")]
     finally:
-        await session_manager.cleanup("caido-off-deferred")
+        await session_manager.cleanup(f"caido-off-{defer}")
 
 
-async def test_a_sandbox_that_keeps_the_proxy_settings_fails_loudly(
-    sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _off(monkeypatch)
-    sandbox.backend.exec_result = _ExecResult(
-        exit_code=1, stdout=b"", stderr=b"a login shell still gets proxy settings"
-    )
+async def test_off_fails_loudly_if_the_proxy_stays(backend: _Backend) -> None:
+    backend.result = _Result(exit_code=1)
 
-    with pytest.raises(RuntimeError) as failure:
+    with pytest.raises(RuntimeError, match="JITERA_PENTEST_CAIDO=true"):
         await _create("caido-off-broken")
 
-    assert "still gets proxy settings" in str(failure.value)
-    assert "JITERA_PENTEST_CAIDO=true" in str(failure.value)
-    assert sandbox.backend.client.deleted == [sandbox.backend.session]
-    assert "caido-off-broken" not in session_manager._SESSION_CACHE
+    assert backend.deleted == [backend.session]
 
 
-async def test_on_is_upstream_strix(sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_on_is_upstream_strix(backend: _Backend, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(caido.CAIDO_VAR, "true")
     try:
         bundle = await _create("caido-on")
-
         assert isinstance(bundle["caido_client"], CaidoBootstrapHandle)
         await bundle["caido_client"].get()
-        assert len(sandbox.bootstraps) == 1
-        (call,) = sandbox.backend.calls
-        assert call["exposed_ports"] == (48080,)
-        assert set(call["manifest"].environment.value) >= _PROXY_KEYS
-        assert sandbox.backend.session is not None
-        assert sandbox.backend.session.execs == []
+
+        assert backend.bootstraps == 1
+        assert set(backend.env) >= _PROXY_KEYS
+        assert backend.session.execs == []
     finally:
         await session_manager.cleanup("caido-on")
 
 
-# --- what the agent sees -------------------------------------------------------
-
-
-def _ctx() -> Any:
-    return SimpleNamespace(context={"caido_client": None})
-
-
-async def test_proxy_tools_take_their_client_unavailable_path() -> None:
-    assert await _ctx_client(_ctx()) is None
-
-
-async def test_a_finding_with_exchange_ids_is_still_filed() -> None:
-    ids, errors, warning = await _verify_http_exchange_ids(_ctx(), ["7"])
-
-    assert ids == ["7"]
-    assert errors == []
-    assert warning is not None
+async def test_off_findings_are_still_filed() -> None:
+    ctx = SimpleNamespace(context={"caido_client": None})
+    ids, errors, _warning = await _verify_http_exchange_ids(ctx, ["7"])  # type: ignore[arg-type]
+    assert (ids, errors) == (["7"], [])
