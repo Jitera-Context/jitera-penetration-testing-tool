@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from strix.jitera import brand, dotenv
+from strix.jitera.caido import CAIDO_VAR
 from strix.jitera.turn_limits import DEFAULT_TURN_LIMITS, TURN_LIMITS_VAR
 
 
@@ -40,6 +41,7 @@ ENV_DEFAULTS: dict[str, str] = {
     # (strix/jitera/turn_limits.py): a mapping agent once took 330 of a scan's
     # 422 model calls and no attack ever started.
     TURN_LIMITS_VAR: DEFAULT_TURN_LIMITS,
+    CAIDO_VAR: "false",  # no Caido (strix/jitera/caido.py)
 }
 
 # Upstream features that lead to the upstream vendor's services.
