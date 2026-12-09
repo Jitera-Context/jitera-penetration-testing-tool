@@ -269,10 +269,9 @@ async def _resolve_extra_file_archive(
 
 
 from strix.jitera import brand  # noqa: E402  (Jitera fork)
-from strix.jitera import caido as jitera_caido  # noqa: E402  (Jitera fork)
 
 
-async def create_or_reuse(  # noqa: PLR0915
+async def create_or_reuse(
     scan_id: str,
     *,
     image: str,
@@ -319,13 +318,6 @@ async def create_or_reuse(  # noqa: PLR0915
     # agent-browser CDP daemon's localhost traffic from looping back
     # through Caido.
     container_caido_url = f"http://127.0.0.1:{_CONTAINER_CAIDO_PORT}"
-    caido_on = jitera_caido.enabled()  # Jitera fork
-    proxy_env = {
-        "http_proxy": container_caido_url,
-        "https_proxy": container_caido_url,
-        "ALL_PROXY": container_caido_url,
-        "NO_PROXY": "localhost,127.0.0.1",
-    }
     manifest = Manifest(
         entries=entries,
         environment=Environment(
@@ -333,7 +325,10 @@ async def create_or_reuse(  # noqa: PLR0915
                 "PYTHONUNBUFFERED": "1",
                 "HOST_GATEWAY": "host.docker.internal",
                 **_host_identity_env(),
-                **(proxy_env if caido_on else {}),
+                "http_proxy": container_caido_url,
+                "https_proxy": container_caido_url,
+                "ALL_PROXY": container_caido_url,
+                "NO_PROXY": "localhost,127.0.0.1",
                 **brand.current().sandbox_env(),
             },
         ),
@@ -357,8 +352,6 @@ async def create_or_reuse(  # noqa: PLR0915
             )
         )
         try:
-            if not caido_on:
-                await jitera_caido.take_out_of_sandbox(session)
             extra_file_archive = await _resolve_extra_file_archive(extra_files, local_sources)
             if extra_file_archive is not None:
                 report("Placing workspace files")
@@ -400,21 +393,17 @@ async def create_or_reuse(  # noqa: PLR0915
             "session": deferred,
             "caido_client": CaidoBootstrapHandle(
                 asyncio.create_task(_caido_when_up(), name=f"caido-bootstrap-{scan_id}")
-            )
-            if caido_on
-            else None,
+            ),
         }
         _SESSION_CACHE[scan_id] = bundle
         logger.info("Sandbox session for scan %s deferred and cached", scan_id)
         return bundle
 
     client, session = await _bring_up()
-    caido_client = None
-    if caido_on:
-        host_caido_url = await _caido_url(session)
-        caido_client = CaidoBootstrapHandle(
-            asyncio.create_task(_caido(session, host_caido_url), name=f"caido-bootstrap-{scan_id}")
-        )
+    host_caido_url = await _caido_url(session)
+    caido_client = CaidoBootstrapHandle(
+        asyncio.create_task(_caido(session, host_caido_url), name=f"caido-bootstrap-{scan_id}")
+    )
 
     bundle = {
         "client": client,
