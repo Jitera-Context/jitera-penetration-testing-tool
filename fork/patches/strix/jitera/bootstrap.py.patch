@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/bootstrap.py b/strix/jitera/bootstrap.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..880e754d1ef0eacec253cc207e0415d271e98ae2
+index 0000000000000000000000000000000000000000..61c040fd6d419bad1266ec5f0d77a6291d3862ee
 --- /dev/null
 +++ b/strix/jitera/bootstrap.py
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,183 @@
 +"""Entry point of the ``jitera-pentest`` command.
 +
 +Order matters: activate the Jitera brand and environment defaults first, then
@@ -29,7 +29,6 @@ index 0000000000000000000000000000000000000000..880e754d1ef0eacec253cc207e0415d2
 +from urllib.parse import urlparse
 +
 +from strix.jitera import brand, dotenv
-+from strix.jitera.caido import CAIDO_VAR
 +from strix.jitera.turn_limits import DEFAULT_TURN_LIMITS, TURN_LIMITS_VAR
 +
 +
@@ -51,7 +50,6 @@ index 0000000000000000000000000000000000000000..880e754d1ef0eacec253cc207e0415d2
 +    # (strix/jitera/turn_limits.py): a mapping agent once took 330 of a scan's
 +    # 422 model calls and no attack ever started.
 +    TURN_LIMITS_VAR: DEFAULT_TURN_LIMITS,
-+    CAIDO_VAR: "false",  # no Caido (strix/jitera/caido.py)
 +}
 +
 +# Upstream features that lead to the upstream vendor's services.

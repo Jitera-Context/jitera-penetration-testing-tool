@@ -1,84 +1,26 @@
-Title: Sandbox browser uses the Jitera scan User-Agent; Caido is off unless JITERA_PENTEST_CAIDO is set
-Why: Passes AGENT_BROWSER_USER_AGENT to the container; the image honours it without a rebuild. With Caido off (strix/jitera/caido.py) the host never sets it up and the sandbox's proxy settings are removed, so agent traffic goes straight to the target.
+Title: Sandbox browser uses the Jitera scan User-Agent
+Why: Passes AGENT_BROWSER_USER_AGENT to the container; the image honours it without a rebuild.
 Upstream-PR: none
 
 diff --git a/strix/runtime/session_manager.py b/strix/runtime/session_manager.py
-index d92b1fdbd47a569c5d24be1022133ff132cb158e..18068121c0fc2ad73b7772f24b19246f484bc29c 100644
+index d92b1fdbd47a569c5d24be1022133ff132cb158e..21763271d924e6ca11d0caabee337c4c1ad448c1 100644
 --- a/strix/runtime/session_manager.py
 +++ b/strix/runtime/session_manager.py
-@@ -268,7 +268,11 @@ async def _resolve_extra_file_archive(
+@@ -268,6 +268,9 @@ async def _resolve_extra_file_archive(
      return build_extra_file_archive(files, local_sources) if files else None
  
  
--async def create_or_reuse(
 +from strix.jitera import brand  # noqa: E402  (Jitera fork)
-+from strix.jitera import caido as jitera_caido  # noqa: E402  (Jitera fork)
 +
 +
-+async def create_or_reuse(  # noqa: PLR0915
+ async def create_or_reuse(
      scan_id: str,
      *,
-     image: str,
-@@ -315,6 +319,13 @@ async def create_or_reuse(
-     # agent-browser CDP daemon's localhost traffic from looping back
-     # through Caido.
-     container_caido_url = f"http://127.0.0.1:{_CONTAINER_CAIDO_PORT}"
-+    caido_on = jitera_caido.enabled()  # Jitera fork
-+    proxy_env = {
-+        "http_proxy": container_caido_url,
-+        "https_proxy": container_caido_url,
-+        "ALL_PROXY": container_caido_url,
-+        "NO_PROXY": "localhost,127.0.0.1",
-+    }
-     manifest = Manifest(
-         entries=entries,
-         environment=Environment(
-@@ -322,10 +333,8 @@ async def create_or_reuse(
-                 "PYTHONUNBUFFERED": "1",
-                 "HOST_GATEWAY": "host.docker.internal",
-                 **_host_identity_env(),
--                "http_proxy": container_caido_url,
--                "https_proxy": container_caido_url,
--                "ALL_PROXY": container_caido_url,
--                "NO_PROXY": "localhost,127.0.0.1",
-+                **(proxy_env if caido_on else {}),
+@@ -326,6 +329,7 @@ async def create_or_reuse(
+                 "https_proxy": container_caido_url,
+                 "ALL_PROXY": container_caido_url,
+                 "NO_PROXY": "localhost,127.0.0.1",
 +                **brand.current().sandbox_env(),
              },
          ),
      )
-@@ -348,6 +357,8 @@ async def create_or_reuse(
-             )
-         )
-         try:
-+            if not caido_on:
-+                await jitera_caido.take_out_of_sandbox(session)
-             extra_file_archive = await _resolve_extra_file_archive(extra_files, local_sources)
-             if extra_file_archive is not None:
-                 report("Placing workspace files")
-@@ -389,17 +400,21 @@ async def create_or_reuse(
-             "session": deferred,
-             "caido_client": CaidoBootstrapHandle(
-                 asyncio.create_task(_caido_when_up(), name=f"caido-bootstrap-{scan_id}")
--            ),
-+            )
-+            if caido_on
-+            else None,
-         }
-         _SESSION_CACHE[scan_id] = bundle
-         logger.info("Sandbox session for scan %s deferred and cached", scan_id)
-         return bundle
- 
-     client, session = await _bring_up()
--    host_caido_url = await _caido_url(session)
--    caido_client = CaidoBootstrapHandle(
--        asyncio.create_task(_caido(session, host_caido_url), name=f"caido-bootstrap-{scan_id}")
--    )
-+    caido_client = None
-+    if caido_on:
-+        host_caido_url = await _caido_url(session)
-+        caido_client = CaidoBootstrapHandle(
-+            asyncio.create_task(_caido(session, host_caido_url), name=f"caido-bootstrap-{scan_id}")
-+        )
- 
-     bundle = {
-         "client": client,
