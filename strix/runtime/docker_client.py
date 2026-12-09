@@ -258,6 +258,8 @@ class StrixDockerSandboxClient(DockerSandboxClient):
 
         extra_hosts = create_kwargs.setdefault("extra_hosts", {})
         extra_hosts["host.docker.internal"] = "host-gateway"
+        # Jitera fork: Caido works offline; its cloud (sign-in, analytics, sync) is unreachable.
+        extra_hosts.update(dict.fromkeys(("api.caido.io", "sync.caido.io"), "127.0.0.1"))
 
         _apply_sandbox_network(create_kwargs)
         _apply_sandbox_devices(create_kwargs)

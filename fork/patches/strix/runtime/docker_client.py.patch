@@ -1,0 +1,17 @@
+Title: The sandbox's Caido cannot reach Caido's cloud (api.caido.io, sync.caido.io)
+Why: Caido registers with its cloud, reports analytics and syncs on every sandbox start. Proxying and request history are local and keep working without it, so scan evidence is still recorded.
+Upstream-PR: none
+
+diff --git a/strix/runtime/docker_client.py b/strix/runtime/docker_client.py
+index 68ffa2fba50e7076cbf5d51fe38d738feaefe6cd..0abe240e197bfefe7e9f2eb8a08e4d7d8d15b312 100644
+--- a/strix/runtime/docker_client.py
++++ b/strix/runtime/docker_client.py
+@@ -258,6 +258,8 @@ class StrixDockerSandboxClient(DockerSandboxClient):
+ 
+         extra_hosts = create_kwargs.setdefault("extra_hosts", {})
+         extra_hosts["host.docker.internal"] = "host-gateway"
++        # Jitera fork: Caido works offline; its cloud (sign-in, analytics, sync) is unreachable.
++        extra_hosts.update(dict.fromkeys(("api.caido.io", "sync.caido.io"), "127.0.0.1"))
+ 
+         _apply_sandbox_network(create_kwargs)
+         _apply_sandbox_devices(create_kwargs)
