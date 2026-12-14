@@ -20,6 +20,7 @@ import { IssueSeveritySummary } from "@/components/IssueSeveritySummary";
 import AgentGraph from "@/components/live/AgentGraph";
 import { buildGraphAgents } from "@/components/live/AgentTranscript";
 import AgentDetailModal from "@/components/live/AgentDetailModal";
+import { ActionApprovalsProvider, ActionApprovalBanner } from "@/components/live/ActionApprovals";
 import { ScanPromptComposer } from "@/components/live/ScanPromptComposer";
 import { severityCounts, type ParsedRunSummary } from "@/lib/local-run-parser";
 import {
@@ -262,6 +263,7 @@ export default function App() {
   }, [refreshAuth, refreshRuns]);
 
   return (
+    <ActionApprovalsProvider key={activeRun ?? "current"} runName={activeRun} enabled={!!run && !run.finished} transcript={run?.transcript}>
     <div className="min-h-screen bg-black text-white flex">
       <Sidebar
         view={view}
@@ -385,6 +387,7 @@ export default function App() {
           ) : run && counts ? (
             <>
               <SummaryHeader summary={run.summary} />
+              <ActionApprovalBanner />
 
               {/* Tab strip: shown on small screens where the sidebar is hidden. */}
               <div className="flex gap-5 border-b border-[#2a2a2a] lg:hidden">
@@ -437,6 +440,7 @@ export default function App() {
       </div>
       <TrustToast message={TRUST_BANNER} />
     </div>
+    </ActionApprovalsProvider>
   );
 }
 
@@ -851,6 +855,7 @@ function AgentsTab({ run, canSteer }: { run: LoadedRun; canSteer: boolean }) {
         open={selectedAgent !== null}
         agent={selectedAgent}
         events={events}
+        approvalHistory={run.transcript.approval_history}
         steerable={steerable}
         onClose={() => setSelectedId(null)}
       />

@@ -3,7 +3,7 @@ Why: The --reasoning-effort run parameter must reach our gateway models, which L
 Upstream-PR: none
 
 diff --git a/strix/core/inputs.py b/strix/core/inputs.py
-index b5dad68bceb728135119e5edd247789537e93663..f76a78fe17ed1021a9aa1251d86fcdbc3afe2edc 100644
+index 22f2012aee2489779e8938b068c7bbebf45797c6..db8650ec96e5d20d820e3bcf594b19ff0dd31e2e 100644
 --- a/strix/core/inputs.py
 +++ b/strix/core/inputs.py
 @@ -252,6 +252,7 @@ def make_model_settings(

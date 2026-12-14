@@ -1,12 +1,12 @@
 Title: Scan log lines name the brand; the run resolves the --reasoning-effort parameter; a resumed root's first call ends on a user turn
-Why: Logs said 'Strix scan ... done'. Also: the --reasoning-effort run parameter (scan_config) overrides the configured effort and force-sends it for catalog-unknown models (strix/jitera/reasoning.py). Also: on --resume the root's queued instruction was never drained before its first model call, so a saved session that ended on the final assistant reply went out as a prefill and prefill-refusing models answered HTTP 400 (security test 3611f43e); the resumed, unparked root now drains its mailbox first and gets a resume note when the session still ends on a model turn (strix/jitera/resume.py).
+Why: Logs said 'Strix scan ... done'. Also: the --reasoning-effort run parameter (scan_config) overrides the configured effort and force-sends it; without it, the configured effort is force-sent to a catalog-unknown model, decided per model so upstream's sub-agent effort models keep their catalog gate (strix/jitera/reasoning.py). Also: a resumed root replays its saved session, and when that ended on the previous run's final assistant reply the first request went out as a prefill, which prefill-refusing models answer with HTTP 400 (security test 3611f43e). Upstream 0f044667 now drains the mailbox before the first cycle, which delivers a resume instruction but not a resume without one. The unparked resumed root drains first and gets a resume note when its session still ends on a model turn (strix/jitera/resume.py).
 Upstream-PR: none
 
 diff --git a/strix/core/runner.py b/strix/core/runner.py
-index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac6d2e4d7e 100644
+index 7b5b7f862a3cd2af1abc6ad46c0194ce34255adc..a399d350d20a8da6ea4abcc5312cf8ea243b6bce 100644
 --- a/strix/core/runner.py
 +++ b/strix/core/runner.py
-@@ -50,6 +50,8 @@ from strix.core.inputs import (
+@@ -61,6 +61,8 @@ from strix.core.inputs import (
  )
  from strix.core.paths import run_dir_for, runtime_state_dir
  from strix.core.sessions import open_agent_session
@@ -15,8 +15,8 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
  from strix.report.state import get_global_report_state
  from strix.runtime import session_manager
  from strix.telemetry import set_scan_phase
-@@ -212,6 +214,9 @@ def _compose_root_instructions_override(
-     )
+@@ -234,6 +236,9 @@ def _effort_model(models: Sequence[str], effort: int | None) -> str:
+     return models[effort - 1]
  
  
 +from strix.jitera import brand  # noqa: E402  (Jitera fork)
@@ -25,7 +25,7 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
  async def run_strix_scan(
      *,
      scan_config: dict[str, Any],
-@@ -290,8 +295,9 @@ async def run_strix_scan(
+@@ -333,8 +338,9 @@ async def run_strix_scan(
      is_resume = agents_path.exists()
  
      logger.info(
@@ -36,7 +36,7 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
          scan_id,
          image,
          max_turns,
-@@ -422,8 +428,33 @@ async def run_strix_scan(
+@@ -491,9 +497,37 @@ async def run_strix_scan(
          is_diff_scoped = bool(isinstance(diff_scope, dict) and diff_scope.get("active"))
          skills = list(scan_config.get("skills") or [])
          root_task = build_root_task(scan_config)
@@ -46,16 +46,19 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
 +        reasoning_effort, force_reasoning = jitera_reasoning.resolve(
 +            scan_config.get("reasoning_effort"), settings.llm.reasoning_effort
 +        )
-+        # Jitera fork: without an explicit --reasoning-effort, still send the
-+        # configured effort to a catalog-unknown model (our gateway alias) rather
-+        # than let upstream's gate silently drop it. See strix/jitera/reasoning.py.
-+        if not force_reasoning and jitera_reasoning.force_for_unknown_model(
-+            resolved_model,
-+            reasoning_effort,
-+            enabled=getattr(settings.llm, "force_reasoning_for_unknown", False),
-+        ):
-+            force_reasoning = True
-+        if force_reasoning:
++
++        def forced_for(name: str) -> bool:
++            # Jitera fork: without an explicit --reasoning-effort, still send the
++            # configured effort to a catalog-unknown model (our gateway alias) rather
++            # than let upstream's gate silently drop it. Decided per model, so a
++            # sub-agent effort model the catalog knows keeps upstream's gate.
++            return force_reasoning or jitera_reasoning.force_for_unknown_model(
++                name,
++                reasoning_effort,
++                enabled=getattr(settings.llm, "force_reasoning_for_unknown", False),
++            )
++
++        if forced_for(resolved_model):
 +            # Force-sending bypasses the catalog gate, so a model that does not
 +            # accept this level fails every turn. Say so once, up front, rather
 +            # than leaving a run to die with only per-request errors.
@@ -65,21 +68,36 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
 +                reasoning_effort,
 +                resolved_model,
 +            )
-         model_settings = make_model_settings(
+         model_settings_for = functools.partial(
+             make_model_settings,
 -            settings.llm.reasoning_effort,
 +            reasoning_effort,
-             model_name=resolved_model,
              force_required_tool_choice=settings.llm.force_required_tool_choice,
              parallel_tool_calls=settings.llm.parallel_tool_calls,
-@@ -431,6 +462,7 @@ async def run_strix_scan(
-             prompt_cache=settings.llm.prompt_cache,
-             extra_headers=settings.llm.extra_headers,
-             extra_body=settings.llm.extra_body,
-+            force_reasoning=force_reasoning,
-         )
+             request_timeout=settings.llm.timeout,
+@@ -504,7 +538,9 @@ async def run_strix_scan(
          run_config = RunConfig(
              model=resolved_model,
-@@ -646,6 +678,11 @@ async def run_strix_scan(
+             model_provider=StrixProvider(),
+-            model_settings=model_settings_for(model_name=resolved_model),
++            model_settings=model_settings_for(
++                model_name=resolved_model, force_reasoning=forced_for(resolved_model)
++            ),
+             sandbox=SandboxRunConfig(client=bundle["client"], session=bundle["session"]),
+             trace_include_sensitive_data=False,
+             # A hallucinated tool name is a recoverable model mistake, not a scan-ending
+@@ -517,7 +553,9 @@ async def run_strix_scan(
+                 run_config,
+                 model=name,
+                 model_provider=provider_for_model(name, settings),
+-                model_settings=model_settings_for(model_name=name),
++                model_settings=model_settings_for(
++                    model_name=name, force_reasoning=forced_for(name)
++                ),
+             )
+ 
+         hooks = ReportUsageHooks(
+@@ -764,6 +802,11 @@ async def run_strix_scan(
  
          async with coordinator._lock:
              root_status = coordinator.statuses.get(root_id)
@@ -91,7 +109,7 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
  
          set_scan_phase("agent_loop")
          result = await run_agent_loop(
-@@ -658,7 +695,7 @@ async def run_strix_scan(
+@@ -776,7 +819,7 @@ async def run_strix_scan(
              agent_id=root_id,
              interactive=interactive,
              session=root_session,
@@ -100,7 +118,7 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
              event_sink=event_sink,
              hooks=hooks,
          )
-@@ -687,9 +724,10 @@ async def run_strix_scan(
+@@ -805,9 +848,10 @@ async def run_strix_scan(
      except RateLimitError as exc:
          logger.warning(
              "Scan %s stopped: persistent rate limit from the LLM provider (%s). "
@@ -112,7 +130,7 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
              scan_id,
          )
          _note_exit_reason("rate_limited")
-@@ -704,7 +742,7 @@ async def run_strix_scan(
+@@ -822,7 +866,7 @@ async def run_strix_scan(
                  await coordinator.set_status(root_id, "running")
          raise
      except BaseException:
@@ -121,7 +139,7 @@ index 42d2c3e5eeb50b61808622cb8467eb2b50efa40b..ea7f86da3965ecdaa5261de9756d52ac
          if root_id is not None:
              with contextlib.suppress(Exception):
                  await coordinator.set_status(root_id, "failed")
-@@ -727,5 +765,5 @@ async def run_strix_scan(
+@@ -846,5 +890,5 @@ async def run_strix_scan(
          if cleanup_on_exit:
              logger.info("Tearing down sandbox session for scan %s", scan_id)
              await session_manager.cleanup(scan_id)

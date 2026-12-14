@@ -3,10 +3,10 @@ Why: OpenRouter / Vercel AI Gateway should show our product, not Strix. The cap 
 Upstream-PR: none
 
 diff --git a/strix/config/models.py b/strix/config/models.py
-index 102d132cfd0ef63772c88b2c2c750602f4136772..2690cf23f2a687c247085350980036a15138bf11 100644
+index 9b3aba862735657ed2b0c5193b6f5ced2e8e0d66..80b4738dfaf95da7f6db342accca9430b48ed403 100644
 --- a/strix/config/models.py
 +++ b/strix/config/models.py
-@@ -560,6 +560,9 @@ class _CredentialedLitellmProvider(ModelProvider):
+@@ -582,6 +582,9 @@ class _CredentialedLitellmProvider(ModelProvider):
          )
  
  
@@ -16,7 +16,7 @@ index 102d132cfd0ef63772c88b2c2c750602f4136772..2690cf23f2a687c247085350980036a1
  class StrixProvider(MultiProvider):
      """Route any non-OpenAI prefix through LiteLLM with the prefix preserved,
      so users type ``deepseek/deepseek-chat`` rather than
-@@ -658,13 +661,15 @@ class StrixProvider(MultiProvider):
+@@ -686,13 +689,15 @@ class StrixProvider(MultiProvider):
                  # is done, so an idle gap is meaningless here; the request
                  # timeout bounds it instead.
                  idle_timeout = first_event_timeout = total_timeout = None
@@ -33,7 +33,7 @@ index 102d132cfd0ef63772c88b2c2c750602f4136772..2690cf23f2a687c247085350980036a1
  
  
  def _routes_via_litellm(model: Model) -> bool:
-@@ -884,9 +889,12 @@ def _openrouter_error_type(error: object) -> object:
+@@ -949,9 +954,12 @@ def _openrouter_error_type(error: object) -> object:
      return None
  
  

@@ -3,7 +3,7 @@ Why: Jitera kept its settings and sign-ins in upstream's ~/.strix, shared with a
 Upstream-PR: none
 
 diff --git a/strix/config/loader.py b/strix/config/loader.py
-index 9edee5bc0d7a151525ed7499ccdd405406a82310..d2bf3b611d10a6ff8f083459cf9e49d0ffef7192 100644
+index 5076ca39f6ac82867bb7aa0904b7bcd6f275ee6a..8f8201538a563c34965661ac51f4d1fd89775a7f 100644
 --- a/strix/config/loader.py
 +++ b/strix/config/loader.py
 @@ -24,7 +24,10 @@ if TYPE_CHECKING:

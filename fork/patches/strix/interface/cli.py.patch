@@ -3,10 +3,10 @@ Why: The start, live-status and final-report panels were titled STRIX; the Outpu
 Upstream-PR: none
 
 diff --git a/strix/interface/cli.py b/strix/interface/cli.py
-index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..8da0874195de0410a15cdfa1bf88d32f03de6162 100644
+index e5ab775bc003993405b73f32e961a8d0562949f2..8b1f6bbfce28b282d0dce0b95e369691531c6380 100644
 --- a/strix/interface/cli.py
 +++ b/strix/interface/cli.py
-@@ -29,11 +29,17 @@ from .utils import (
+@@ -30,11 +30,17 @@ from .utils import (
  logger = logging.getLogger(__name__)
  
  
@@ -25,7 +25,7 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..8da0874195de0410a15cdfa1bf88d32f
          )
      return image
  
-@@ -58,7 +64,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -59,7 +65,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
      results_text = Text()
      results_text.append("Output", style="dim")
      results_text.append("  ")
@@ -34,7 +34,7 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..8da0874195de0410a15cdfa1bf88d32f
  
      note_text = Text()
      note_text.append("\n\n", style="dim")
-@@ -73,7 +79,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -74,7 +80,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
              results_text,
              note_text,
          ),
@@ -43,8 +43,8 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..8da0874195de0410a15cdfa1bf88d32f
          title_align="left",
          border_style="#22c55e",
          padding=(1, 2),
-@@ -98,6 +104,8 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
-         "scope_mode": getattr(args, "scope_mode", "auto"),
+@@ -100,6 +106,8 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+         "skills": list(getattr(args, "skills", None) or []),
          "diff_base": getattr(args, "diff_base", None),
          "resume_instruction": getattr(args, "user_explicit_instruction", None) or "",
 +        # Jitera fork: --reasoning-effort for this run (strix/jitera/reasoning.py).
@@ -52,7 +52,7 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..8da0874195de0410a15cdfa1bf88d32f
      }
  
      report_state = ReportState(args.run_name)
-@@ -181,7 +189,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -208,7 +216,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
  
          return Panel(
              status_text,
@@ -61,15 +61,15 @@ index a8992ce4980a2d8c7635d6eca0ef4ff1c90b0782..8da0874195de0410a15cdfa1bf88d32f
              title_align="left",
              border_style="#22c55e",
              padding=(1, 2),
-@@ -226,6 +234,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
-                     max_budget_usd=getattr(args, "max_budget_usd", None),
+@@ -265,6 +273,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
                      max_turns=getattr(args, "max_turns", DEFAULT_MAX_TURNS),
                      status_sink=_note_startup_phase,
+                     coordinator=coordinator,
 +                    subagent_turn_limits=subagent_turn_limits(),  # Jitera fork
                  )
              finally:
                  stop_updates.set()
-@@ -249,7 +258,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -288,7 +297,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
                  "\n\n",
                  report_state.final_scan_result,
              ),

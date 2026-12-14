@@ -3,7 +3,7 @@ Why: deep scans self-declared "complete" and finished ~30% under budget with gap
 Upstream-PR: none
 
 diff --git a/strix/tools/finish/tool.py b/strix/tools/finish/tool.py
-index e3dcb7aee263e55c11ef9dfc3b5c54196a617205..f0b12b34a2bf04b3cd6eeec93cd934f78bd85875 100644
+index 8d4ceac628ab57e16b5c2f3b479269b3a4e62261..0ab5443f2bfcfe6898c9b95254cbccd93ce50706 100644
 --- a/strix/tools/finish/tool.py
 +++ b/strix/tools/finish/tool.py
 @@ -23,6 +23,7 @@ def _do_finish(
@@ -47,7 +47,7 @@ index e3dcb7aee263e55c11ef9dfc3b5c54196a617205..f0b12b34a2bf04b3cd6eeec93cd934f7
      except (ImportError, AttributeError) as e:
          logger.exception("finish_scan persistence failed")
          return {"success": False, "error": f"Failed to complete scan: {e!s}"}
-@@ -342,6 +360,8 @@ async def finish_scan(
+@@ -355,6 +373,8 @@ async def finish_scan(
          technical_analysis=technical_analysis,
          recommendations=recommendations,
          agent_graph=await coordinator.snapshot() if coordinator is not None else {},

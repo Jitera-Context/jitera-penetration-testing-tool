@@ -3,11 +3,11 @@ Why: Passes AGENT_BROWSER_USER_AGENT to the container; the image honours it with
 Upstream-PR: none
 
 diff --git a/strix/runtime/session_manager.py b/strix/runtime/session_manager.py
-index d92b1fdbd47a569c5d24be1022133ff132cb158e..21763271d924e6ca11d0caabee337c4c1ad448c1 100644
+index f40c7334ee7da180cb3cf703dde6a965ac637bb9..e830695bc3e002e6f60508e99b58fee4241cc31a 100644
 --- a/strix/runtime/session_manager.py
 +++ b/strix/runtime/session_manager.py
-@@ -268,6 +268,9 @@ async def _resolve_extra_file_archive(
-     return build_extra_file_archive(files, local_sources) if files else None
+@@ -302,6 +302,9 @@ async def _start_pass_through(session: Any, upstream: str | None) -> None:
+         logger.error("Caido bootstrap failed and the pass-through proxy did not start")
  
  
 +from strix.jitera import brand  # noqa: E402  (Jitera fork)
@@ -16,10 +16,10 @@ index d92b1fdbd47a569c5d24be1022133ff132cb158e..21763271d924e6ca11d0caabee337c4c
  async def create_or_reuse(
      scan_id: str,
      *,
-@@ -326,6 +329,7 @@ async def create_or_reuse(
-                 "https_proxy": container_caido_url,
-                 "ALL_PROXY": container_caido_url,
-                 "NO_PROXY": "localhost,127.0.0.1",
+@@ -367,6 +370,7 @@ async def create_or_reuse(
+                 "HOST_GATEWAY": "host.docker.internal",
+                 **_host_identity_env(),
+                 **_proxy_env(container_caido_url, enabled=proxy),
 +                **brand.current().sandbox_env(),
              },
          ),

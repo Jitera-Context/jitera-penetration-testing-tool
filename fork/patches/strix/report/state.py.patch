@@ -3,7 +3,7 @@ Why: the screens and evidence items the reporting tool accepts land in vulnerabi
 Upstream-PR: none
 
 diff --git a/strix/report/state.py b/strix/report/state.py
-index 104e4af4c5b5e17f1dabfd4419974606491a562e..746e9ccb24d4405e376ed7bc39da55ec1977f30a 100644
+index 6a652d59655a889bdb48254ed2631d1730c7dffa..437463c938b1927fe0bddb84b8c9af787e0d0e62 100644
 --- a/strix/report/state.py
 +++ b/strix/report/state.py
 @@ -87,12 +87,20 @@ UPDATABLE_REPORT_FIELDS = frozenset(

@@ -3,7 +3,7 @@ Why: The splash said 'Starting Strix Agent', 'Welcome to Strix!' and strix.ai.
 Upstream-PR: none
 
 diff --git a/strix/interface/tui/internal/app/view.go b/strix/interface/tui/internal/app/view.go
-index df4acaa2c9df7c9a8aeab77b95ca06188e7f3493..3e6de7bbc76d220ef08f755aed35a9a6098b6b66 100644
+index f74e3892f5aa7749f4014da227419cd4f34f9f6b..ee88679ff66600f6d4bc50b09ad0bc9908786b58 100644
 --- a/strix/interface/tui/internal/app/view.go
 +++ b/strix/interface/tui/internal/app/view.go
 @@ -278,7 +278,7 @@ func (m Model) viewInner() string {

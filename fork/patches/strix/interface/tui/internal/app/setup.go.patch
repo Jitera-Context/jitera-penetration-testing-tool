@@ -3,10 +3,10 @@ Why: The terminal UI showed the STRIX banner and Strix tagline.
 Upstream-PR: none
 
 diff --git a/strix/interface/tui/internal/app/setup.go b/strix/interface/tui/internal/app/setup.go
-index 9b1b17a9cae4fb9b830ac0d9394026e0f285535d..f8370f0f29c4a1d1f7f1e2e192e3715247b3b7d9 100644
+index 19203f9ac7908145c74f273e9b16d30749b1143a..53996197a9de71daaf85aca8ea8cf1c0a27946d6 100644
 --- a/strix/interface/tui/internal/app/setup.go
 +++ b/strix/interface/tui/internal/app/setup.go
-@@ -156,7 +156,7 @@ func (m *Model) resizeViewport() {
+@@ -162,7 +162,7 @@ func (m *Model) resizeViewport() {
  		// composer gets the short prompt instead.
  		m.input.Placeholder = setupPlaceholder
  		if contentWidth-6 < lipgloss.Width(setupPlaceholder) {
@@ -15,7 +15,7 @@ index 9b1b17a9cae4fb9b830ac0d9394026e0f285535d..f8370f0f29c4a1d1f7f1e2e192e37152
  		}
  		m.syncInputHeight()
  		m.viewport.Width = max(10, contentWidth)
-@@ -368,10 +368,10 @@ func (m Model) setupHeaderView(fit setupFit) string {
+@@ -374,10 +374,10 @@ func (m Model) setupHeaderView(fit setupFit) string {
  			rows = append(rows, "")
  		}
  	case logoCompact:
@@ -28,7 +28,7 @@ index 9b1b17a9cae4fb9b830ac0d9394026e0f285535d..f8370f0f29c4a1d1f7f1e2e192e37152
  	}
  	return strings.Join(rows, "\n")
  }
-@@ -388,7 +388,7 @@ const banner = ` ███████╗████████╗████
+@@ -394,7 +394,7 @@ const banner = ` ███████╗████████╗████
  // the full block so centering cannot ripple the letterforms out of alignment.
  var wordmarkOnce = sync.OnceValue(func() string {
  	green := lipgloss.NewStyle().Foreground(green)
@@ -37,7 +37,7 @@ index 9b1b17a9cae4fb9b830ac0d9394026e0f285535d..f8370f0f29c4a1d1f7f1e2e192e37152
  	rows := make([]string, len(lines))
  	for index, line := range lines {
  		rows[index] = green.Render(line + strings.Repeat(" ", wordmarkWidth()-lipgloss.Width(line)))
-@@ -401,7 +401,7 @@ func wordmark() string { return wordmarkOnce() }
+@@ -407,7 +407,7 @@ func wordmark() string { return wordmarkOnce() }
  // wordmarkWidth is the cell width of the widest banner row.
  var wordmarkWidth = sync.OnceValue(func() int {
  	block := 0
