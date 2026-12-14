@@ -15,6 +15,11 @@ makes its first call. It drains the mailbox into the session first, so the
 instruction is the last item and the check below sees the final tail. If the
 session still ends on something the model said and not on a user message or a
 tool output, it adds ``CONTINUE_NOTE``.
+
+A respawned sub-agent replays its saved session the same way. One still
+``running`` when the earlier run stopped can have saved a text-only turn, or a
+reasoning item, without the "call a tool" nudge that follows it, so it gets the
+same rule, with ``SUBAGENT_CONTINUE_NOTE`` naming its own finish tool.
 """
 
 from __future__ import annotations
@@ -45,6 +50,13 @@ CONTINUE_NOTE = (
     "If the whole engagement is already complete, call {finish_tool}."
 )
 
+# The same note for a respawned sub-agent: its work is its task, not the scan.
+SUBAGENT_CONTINUE_NOTE = (
+    "[Scan resumed] This scan was restarted from its saved state, with no new "
+    "message for you. Continue your task from where you left off, and call a tool. "
+    "If your task is already complete, call {finish_tool}."
+)
+
 
 def _field(item: Any, name: str) -> Any:
     if isinstance(item, dict):
@@ -68,14 +80,21 @@ def needs_user_turn(items: list[Any]) -> bool:
     return not (isinstance(item_type, str) and item_type.endswith("_output"))
 
 
-async def open_first_turn(coordinator: AgentCoordinator, agent_id: str, session: Session) -> None:
-    """Make a resumed agent's first model call end on a user turn."""
+async def open_first_turn(
+    coordinator: AgentCoordinator, agent_id: str, session: Session, *, note: str | None = None
+) -> None:
+    """Make a resumed agent's first model call end on a user turn.
+
+    ``note`` is what a session that ends on a model turn is given; the default
+    is ``CONTINUE_NOTE`` naming the root's finish tool.
+    """
     drained, _ = await coordinator.consume_pending(agent_id)
     async with session_write_lock(session):
         items = list(await session.get_items())
         noted = needs_user_turn(items)
         if noted:
-            note = CONTINUE_NOTE.format(finish_tool=coordinator.root_finish_tool)
+            if note is None:
+                note = CONTINUE_NOTE.format(finish_tool=coordinator.root_finish_tool)
             await session.add_items([cast("TResponseInputItem", {"role": "user", "content": note})])
     logger.info(
         "Resume: %s opens on %d queued message(s)%s",

@@ -1278,6 +1278,19 @@ async def _start_child_runner(
     )
     # These replace what the copied context says about the parent's model.
     child_ctx.update(child_context or {})
+    # Jitera fork: a respawned sub-agent (no new input: it replays its session)
+    # that is not parked opens on a user turn too. See strix/jitera/resume.py.
+    if not initial_input and not start_parked:
+        from strix.jitera import resume as jitera_resume
+
+        await jitera_resume.open_first_turn(
+            coordinator,
+            child_id,
+            session,
+            note=jitera_resume.SUBAGENT_CONTINUE_NOTE.format(
+                finish_tool=subagent_finish_tool(child_ctx)
+            ),
+        )
 
     async def _child_loop() -> None:
         # A budget stop is a clean scan-wide shutdown, not a child failure: the

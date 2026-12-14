@@ -1,9 +1,9 @@
-Title: an agent rides out a model-endpoint outage (and a mid-run 401) instead of failing, and compacts its session when a call finds it full
-Why: a ~5-minute staging endpoint stall ending in one 401 killed a two-hour eval scan at 34 min; upstream replays a transient error only 5 times over ~1 min and never a 401. The Jitera-profile rider (strix/jitera/resilience.py) keeps replaying outage-shaped failures for up to 15 minutes per incident. Upstream compacts only before a cycle, and one cycle can run hundreds of calls (a mapping agent grew from 65k to 212k tokens in staging test 472f8f54): when the hooks stop a call whose context is past the budget (strix/jitera/compaction.py), the cycle compacts the session and replays that call with the turns the cycle has left
+Title: an agent rides out a model-endpoint outage (and a mid-run 401) instead of failing, and compacts its session when a call finds it full; a respawned sub-agent's first call ends on a user turn
+Why: a ~5-minute staging endpoint stall ending in one 401 killed a two-hour eval scan at 34 min; upstream replays a transient error only 5 times over ~1 min and never a 401. The Jitera-profile rider (strix/jitera/resilience.py) keeps replaying outage-shaped failures for up to 15 minutes per incident. Upstream compacts only before a cycle, and one cycle can run hundreds of calls (a mapping agent grew from 65k to 212k tokens in staging test 472f8f54): when the hooks stop a call whose context is past the budget (strix/jitera/compaction.py), the cycle compacts the session and replays that call with the turns the cycle has left Also: a respawned sub-agent replays its saved session like a resumed root, and one still running when the earlier run stopped can have saved a text-only turn or a reasoning item without the nudge that follows it, which a prefill-refusing model answers with HTTP 400. An unparked respawn now opens on a user turn (strix/jitera/resume.py, the root's rule from security test 3611f43e).
 Upstream-PR: none
 
 diff --git a/strix/core/execution.py b/strix/core/execution.py
-index c389200b25b0c6c3fb7a980708b1c42664c18414..dd1eb3340993bb45d6abaa81cab7945cb25ebb6b 100644
+index c389200b25b0c6c3fb7a980708b1c42664c18414..fa4373432f40c894ee21c11c4dd50668ad349fd0 100644
 --- a/strix/core/execution.py
 +++ b/strix/core/execution.py
 @@ -815,7 +815,16 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
@@ -77,3 +77,23 @@ index c389200b25b0c6c3fb7a980708b1c42664c18414..dd1eb3340993bb45d6abaa81cab7945c
              if session is not None:
                  await _salvage_stream_to_session(session, pre_run_items, stream, agent_id)
              if isinstance(exc, ProviderRefusalError):
+@@ -1238,6 +1278,19 @@ async def _start_child_runner(
+     )
+     # These replace what the copied context says about the parent's model.
+     child_ctx.update(child_context or {})
++    # Jitera fork: a respawned sub-agent (no new input: it replays its session)
++    # that is not parked opens on a user turn too. See strix/jitera/resume.py.
++    if not initial_input and not start_parked:
++        from strix.jitera import resume as jitera_resume
++
++        await jitera_resume.open_first_turn(
++            coordinator,
++            child_id,
++            session,
++            note=jitera_resume.SUBAGENT_CONTINUE_NOTE.format(
++                finish_tool=subagent_finish_tool(child_ctx)
++            ),
++        )
+ 
+     async def _child_loop() -> None:
+         # A budget stop is a clean scan-wide shutdown, not a child failure: the
