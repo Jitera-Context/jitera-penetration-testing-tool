@@ -62,6 +62,7 @@ from strix.core.inputs import (
 from strix.core.paths import run_dir_for, runtime_state_dir
 from strix.core.sessions import open_agent_session
 from strix.jitera import reasoning as jitera_reasoning  # Jitera fork
+from strix.jitera import resume as jitera_resume  # Jitera fork
 from strix.report.state import get_global_report_state
 from strix.runtime import session_manager
 from strix.telemetry import set_scan_phase
@@ -801,6 +802,11 @@ async def run_strix_scan(
 
         async with coordinator._lock:
             root_status = coordinator.statuses.get(root_id)
+        start_parked = bool(interactive and is_resume and root_status != "running")
+        # Jitera fork: a resumed root's first call ends on a user turn (the new
+        # instruction, or a resume note). See strix/jitera/resume.py.
+        if is_resume and not start_parked:
+            await jitera_resume.open_first_turn(coordinator, root_id, root_session)
 
         set_scan_phase("agent_loop")
         result = await run_agent_loop(
@@ -813,7 +819,7 @@ async def run_strix_scan(
             agent_id=root_id,
             interactive=interactive,
             session=root_session,
-            start_parked=bool(interactive and is_resume and root_status != "running"),
+            start_parked=start_parked,
             event_sink=event_sink,
             hooks=hooks,
         )
