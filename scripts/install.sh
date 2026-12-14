@@ -5,7 +5,7 @@ set -euo pipefail
 APP=jitera-pentest
 BRAND_NAME="Jitera"
 REPO="Jitera-Context/jitera-penetration-testing-tool"
-STRIX_IMAGE="ghcr.io/usestrix/strix-sandbox:1.4.1"
+STRIX_IMAGE="ghcr.io/usestrix/strix-sandbox:1.4.2"
 
 MUTED='\033[0;2m'
 RED='\033[0;31m'

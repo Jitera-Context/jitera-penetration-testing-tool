@@ -3,7 +3,7 @@ Why: Installed a strix binary into ~/.strix/bin from usestrix/strix, linked to S
 Upstream-PR: none
 
 diff --git a/scripts/install.sh b/scripts/install.sh
-index 7c7ce38ad6ac47fd4dbc717a164dc72747d4a793..db5f6fed724caf9d331d744d44ce56c6e0d112d0 100755
+index 80af9efe45c79178071e3fea01cdc905d1e168d8..db5c529d55ecf721cceda158799be532cf38994b 100755
 --- a/scripts/install.sh
 +++ b/scripts/install.sh
 @@ -2,8 +2,9 @@
@@ -15,7 +15,7 @@ index 7c7ce38ad6ac47fd4dbc717a164dc72747d4a793..db5f6fed724caf9d331d744d44ce56c6
 +APP=jitera-pentest
 +BRAND_NAME="Jitera"
 +REPO="Jitera-Context/jitera-penetration-testing-tool"
- STRIX_IMAGE="ghcr.io/usestrix/strix-sandbox:1.4.1"
+ STRIX_IMAGE="ghcr.io/usestrix/strix-sandbox:1.4.2"
  
  MUTED='\033[0;2m'
 @@ -70,7 +71,7 @@ if [ "$os" = "windows" ]; then

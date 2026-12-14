@@ -3,18 +3,18 @@ Why: A self-hosted model that reads one long prompt at a time stalls 10-20 agent
 Upstream-PR: none
 
 diff --git a/strix/config/settings.py b/strix/config/settings.py
-index f7068c96f0ef7b0919bd522e2475cbe3c34614c6..6c60e2a0cd8b93073be1c5ba4b061ff5f785b038 100644
+index 9961efde3666a9c1a149e9ca0ec03989e4b0a152..aef91e6398b95856e98270b9cc5005fdd7cc12cd 100644
 --- a/strix/config/settings.py
 +++ b/strix/config/settings.py
-@@ -2,6 +2,7 @@
- 
+@@ -3,6 +3,7 @@
  from __future__ import annotations
  
+ import json
 +import logging
- from typing import Any, Literal
+ from typing import Annotated, Any, Literal
  
  from pydantic import AliasChoices, Field, field_validator
-@@ -61,6 +62,9 @@ class LlmSettings(BaseSettings):
+@@ -67,6 +68,9 @@ class LlmSettings(BaseSettings):
          repr=False,
      )
      reasoning_effort: ReasoningEffort = Field(default="high", alias="STRIX_REASONING_EFFORT")
@@ -24,7 +24,7 @@ index f7068c96f0ef7b0919bd522e2475cbe3c34614c6..6c60e2a0cd8b93073be1c5ba4b061ff5
      input_cost_per_mtok: float | None = Field(
          default=None, ge=0, allow_inf_nan=False, alias="STRIX_LLM_INPUT_COST_PER_MTOK"
      )
-@@ -106,12 +110,31 @@ class LlmSettings(BaseSettings):
+@@ -118,6 +122,8 @@ class LlmSettings(BaseSettings):
          ge=0,
          alias="LLM_MAX_TOOL_CALLS_PER_TURN",
      )
@@ -33,8 +33,9 @@ index f7068c96f0ef7b0919bd522e2475cbe3c34614c6..6c60e2a0cd8b93073be1c5ba4b061ff5
  
      @field_validator("api_type", "reasoning_effort", mode="before")
      @classmethod
-     def _normalize_case(cls, value: object) -> object:
-         return _lowercase(value)
+@@ -137,6 +143,23 @@ class LlmSettings(BaseSettings):
+             return [name.strip() for name in value if isinstance(name, str) and name.strip()]
+         return value
  
 +    @field_validator("max_concurrent_requests", mode="before")
 +    @classmethod

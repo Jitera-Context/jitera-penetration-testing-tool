@@ -3,16 +3,18 @@ Why: LiteLLM downloads its price list on import; that list changed and broke tes
 Upstream-PR: none
 
 diff --git a/tests/conftest.py b/tests/conftest.py
-index 946ab206e9b2f80fa38292e39746b8f90e4f1053..afcb4afbaaa9d4305f370b164ce76c80297406cf 100644
+index a8c987860e2ffcf43c67900157f9b5991467e353..84d9d678bb50070655a3f9e76942c7deca669c78 100644
 --- a/tests/conftest.py
 +++ b/tests/conftest.py
-@@ -2,9 +2,16 @@
+@@ -2,11 +2,18 @@
  
  from __future__ import annotations
  
 +import os
 +
  import pytest
+ 
+ from strix.interface.tui import approval_history
  
  
 +# Jitera fork: price models from the list LiteLLM ships with, not the copy it downloads

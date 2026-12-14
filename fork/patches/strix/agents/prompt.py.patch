@@ -3,7 +3,7 @@ Why: The prompt rule below needs the User-Agent. A scan given an asset list (JIT
 Upstream-PR: none
 
 diff --git a/strix/agents/prompt.py b/strix/agents/prompt.py
-index 2eb45bf18189129320a62facfc17eb3c4954db1c..24659aed676f7b9cbeefd268617447c6e31b3b1f 100644
+index f6ed531904f789d9f87b260b0923d8a161c7675e..9435b30a76374d69c2de690057f5959fdda81dd9 100644
 --- a/strix/agents/prompt.py
 +++ b/strix/agents/prompt.py
 @@ -28,6 +28,7 @@ def _resolve_skills(
@@ -59,7 +59,7 @@ index 2eb45bf18189129320a62facfc17eb3c4954db1c..24659aed676f7b9cbeefd268617447c6
  def render_system_prompt(
      *,
      skills: list[str] | None = None,
-@@ -106,6 +129,7 @@ def render_system_prompt(
+@@ -107,6 +130,7 @@ def render_system_prompt(
              ),
          )
  
@@ -67,7 +67,7 @@ index 2eb45bf18189129320a62facfc17eb3c4954db1c..24659aed676f7b9cbeefd268617447c6
          shared = {
              name.split("/")[-1]
              for name in _resolve_skills(
-@@ -114,6 +138,7 @@ def render_system_prompt(
+@@ -115,6 +139,7 @@ def render_system_prompt(
                  is_whitebox=is_whitebox,
                  is_root=is_root,
                  is_diff_scoped=is_diff_scoped,
@@ -75,7 +75,7 @@ index 2eb45bf18189129320a62facfc17eb3c4954db1c..24659aed676f7b9cbeefd268617447c6
              )
          }
          skills_to_load = _resolve_skills(
-@@ -122,6 +147,7 @@ def render_system_prompt(
+@@ -123,6 +148,7 @@ def render_system_prompt(
              is_whitebox=is_whitebox,
              is_root=is_root,
              is_diff_scoped=is_diff_scoped,
@@ -83,7 +83,7 @@ index 2eb45bf18189129320a62facfc17eb3c4954db1c..24659aed676f7b9cbeefd268617447c6
          )
          skill_content = load_skills(
              skills_to_load, supports_images=supports_images, coverage_tools=coverage_tools
-@@ -131,6 +157,8 @@ def render_system_prompt(
+@@ -132,6 +158,8 @@ def render_system_prompt(
          # Skills every agent of this kind loads come first, so siblings share them
          # as a cached prefix; the ones the caller asked for vary and go after.
          rendered = env.get_template("system_prompt.jinja").render(

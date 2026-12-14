@@ -3,10 +3,10 @@ Why: Responses said Server: StrixViewer/1.0.
 Upstream-PR: none
 
 diff --git a/strix/interface/viewer/server.py b/strix/interface/viewer/server.py
-index 9fb320ba9a10bf85d58160fdd2c826bd1f0cfb2b..96814c2ed292fc28dd435acd5f9ef065b14f8dc4 100644
+index f780b1f485d910f37c5687ffdfda74ebbddcda04..1b55bd45952e9319caec061857ff2970c0edaa89 100644
 --- a/strix/interface/viewer/server.py
 +++ b/strix/interface/viewer/server.py
-@@ -144,9 +144,12 @@ class _ViewerState:
+@@ -148,9 +148,12 @@ class _ViewerState:
          self.cookie_name = SESSION_COOKIE_PREFIX
  
  
@@ -18,5 +18,5 @@ index 9fb320ba9a10bf85d58160fdd2c826bd1f0cfb2b..96814c2ed292fc28dd435acd5f9ef065
 -        server_version = "StrixViewer/1.0"
 +        server_version = f"{brand.current().user_agent_token}Viewer/1.0"
  
-         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-             logger.debug("viewer %s - %s", self.address_string(), format % args)
+         def end_headers(self) -> None:
+             # The viewer holds controls that act on a click, so no other page may frame it.

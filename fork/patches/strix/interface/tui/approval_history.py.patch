@@ -1,0 +1,23 @@
+Title: Approval history is kept in the brand's settings folder, not ~/.strix
+Why: Upstream's action approvals (v1.8.1) write the terminal's approval record to ~/.strix/approval-history. Files on the user's disk are named from the brand (~/.jitera-pentest/), and tests/jitera/test_output_names.py fails on a new .strix path.
+Upstream-PR: none
+
+diff --git a/strix/interface/tui/approval_history.py b/strix/interface/tui/approval_history.py
+index db1d4201e94961aa09cde122e81a3e1e56597b11..80cdea4913703d19c91396121f6002444bc89a59 100644
+--- a/strix/interface/tui/approval_history.py
++++ b/strix/interface/tui/approval_history.py
+@@ -9,12 +9,13 @@ from datetime import UTC, datetime
+ from pathlib import Path
+ from typing import cast
+ 
++from strix.jitera import brand  # Jitera fork
+ from strix.utils.secret_files import SECRET_FILE_MODE
+ 
+ 
+ # A run directory can sit inside the workspace the agent writes to, so the record of what a
+ # person decided is kept with the user's own Strix files, where the sandbox has no mount.
+-HISTORY_DIR = Path.home() / ".strix" / "approval-history"
++HISTORY_DIR = Path.home() / brand.current().home_dir_name / "approval-history"
+ 
+ 
+ def _history_path(run_dir: Path) -> Path:

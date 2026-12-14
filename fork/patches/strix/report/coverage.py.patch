@@ -1,9 +1,9 @@
-Title: Report recognises how agents write up query-language injection, and a row keyed by a WSTG test of a class
-Why: Upstream added the query_language_injection skill without its phrasings, so reports could claim the class was never tested. Upstream's own test_report_coverage fails on it. Jitera keys coverage rows by WSTG 4.2 test ids, which no phrasing matches, so the gap check also reads the skill's WSTG tests (strix/jitera/coverage_wstg.py), from rows recorded by an agent that carries the skill.
+Title: Report counts a row keyed by a WSTG test of a class as testing that class
+Why: Jitera keys coverage rows by WSTG 4.2 test ids, which no phrasing matches, so the gap check also reads the skill's WSTG tests (strix/jitera/coverage_wstg.py), from rows recorded by an agent that carries the skill. (The query_language_injection phrasings this patch used to add are upstream since b5c074f2.)
 Upstream-PR: none
 
 diff --git a/strix/report/coverage.py b/strix/report/coverage.py
-index c519853accc64db9853040ebcbe1be00afb56c2b..1823a2f4540bce3a4a70a4f9396b753c567d566a 100644
+index ba4c997eb400f30008f509429c8b5938e3f9294d..8a138a4dee01206714a579216ab42b8144b2e52d 100644
 --- a/strix/report/coverage.py
 +++ b/strix/report/coverage.py
 @@ -32,6 +32,7 @@ import logging
@@ -14,24 +14,7 @@ index c519853accc64db9853040ebcbe1be00afb56c2b..1823a2f4540bce3a4a70a4f9396b753c
  from strix.report.writer import atomic_write_text
  from strix.skills import get_available_skills
  
-@@ -122,6 +123,16 @@ _SKILL_PHRASINGS: dict[str, tuple[str, ...]] = {
-         "rfi",
-     ),
-     "prototype_pollution": ("prototype pollution",),
-+    "query_language_injection": (
-+        "query language",
-+        "jsonpath",
-+        "jmespath",
-+        "odata",
-+        "lucene",
-+        "ldap",
-+        "cypher",
-+        "xpath",
-+    ),
-     "race_conditions": ("race condition", "toctou"),
-     "rce": ("rce", "remote code execution", "code execution", "command injection"),
-     "semantic_confusion": (
-@@ -249,10 +260,14 @@ def skill_coverage_gaps(
+@@ -259,10 +260,14 @@ def skill_coverage_gaps(
                  carriers.setdefault(leaf, []).append(str(agent["agent_name"]))
  
      gaps: list[dict[str, Any]] = []

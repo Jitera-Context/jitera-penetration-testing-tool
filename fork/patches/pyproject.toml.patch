@@ -3,7 +3,7 @@ Why: Engineers and the wheel start Jitera through strix.jitera.bootstrap. Not `j
 Upstream-PR: none
 
 diff --git a/pyproject.toml b/pyproject.toml
-index 731da7791bc80090f65861d10dc495f4dbf31ac9..c55a14a8db7f8b08b8f047a704da12e90813674e 100644
+index 360cf59f82f6d8d46a30522ae873d293c1364a6c..d471f467bfb07e645db6c7f0ad0a821cd0ae56b3 100644
 --- a/pyproject.toml
 +++ b/pyproject.toml
 @@ -55,7 +55,7 @@ dependencies = [

@@ -3,18 +3,18 @@ Why: Help text used the strix command, the strix_runs and ~/.strix folders, and 
 Upstream-PR: none
 
 diff --git a/strix/interface/cli_args.py b/strix/interface/cli_args.py
-index c9b6951be62e4ed88ec2ce52afe4e372efca4f50..706bdfe147b905293e8255dd3f90352f1f5f2351 100644
+index 63f6ca2e4f34ba7c0eae7c31629611cae9d6306c..c4aab44faa9bf58f44a03630c994d143e39bf9e4 100644
 --- a/strix/interface/cli_args.py
 +++ b/strix/interface/cli_args.py
-@@ -18,6 +18,7 @@ from strix.interface.utils import (
+@@ -19,6 +19,7 @@ from strix.interface.utils import (
      resolve_workspace_files,
      validate_config_file,
  )
 +from strix.jitera import reasoning as _reasoning  # Jitera fork
  from strix.report.runs import list_run_summaries
+ from strix.skills import SKILLS_DIR_ENV, env_skill_dirs, validate_requested_skills
  
- 
-@@ -56,69 +57,79 @@ def _positive_int(value: str) -> int:
+@@ -58,69 +59,79 @@ def _positive_int(value: str) -> int:
      return parsed
  
  
@@ -123,7 +123,7 @@ index c9b6951be62e4ed88ec2ce52afe4e372efca4f50..706bdfe147b905293e8255dd3f90352f
      )
  
      parser.add_argument(
-@@ -176,7 +187,8 @@ Strix Cloud:
+@@ -197,7 +208,8 @@ Strix Cloud:
          help="Place a file from this machine into the sandbox workspace before the scan "
          "starts, for example a wordlist, an API specification, or notes. Repeat the option "
          "for more files. DEST is the path inside /workspace and defaults to the file name "
@@ -133,7 +133,7 @@ index c9b6951be62e4ed88ec2ce52afe4e372efca4f50..706bdfe147b905293e8255dd3f90352f
          "the file into the sandbox, outside every target directory. The agent can edit the "
          "copy. The file on this machine does not change.",
      )
-@@ -246,14 +258,20 @@ Strix Cloud:
+@@ -267,14 +279,20 @@ Strix Cloud:
      parser.add_argument(
          "--config",
          type=str,
@@ -156,7 +156,7 @@ index c9b6951be62e4ed88ec2ce52afe4e372efca4f50..706bdfe147b905293e8255dd3f90352f
      )
  
      parser.add_argument(
-@@ -298,6 +316,26 @@ Strix Cloud:
+@@ -319,6 +337,26 @@ Strix Cloud:
          ),
      )
  
@@ -183,7 +183,7 @@ index c9b6951be62e4ed88ec2ce52afe4e372efca4f50..706bdfe147b905293e8255dd3f90352f
      parser.add_argument(
          "-r",
          "--resume",
-@@ -306,7 +344,7 @@ Strix Cloud:
+@@ -327,7 +365,7 @@ Strix Cloud:
          const="",
          metavar="RUN_NAME",
          help=(
