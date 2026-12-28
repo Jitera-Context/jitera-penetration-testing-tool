@@ -1,17 +1,18 @@
-Title: Scan panels/paths name the brand; the run carries the --reasoning-effort parameter and the sub-agent turn limits
-Why: The start, live-status and final-report panels were titled STRIX; the Output line and sandbox-image error printed hard-coded strix_runs/ and ~/.strix paths. Also: carries --reasoning-effort into the non-interactive run's scan_config (strix/jitera/reasoning.py), and passes STRIX_SUBAGENT_TURN_LIMITS to run_strix_scan, which takes per-skill limits upstream's CLI never set (strix/jitera/turn_limits.py).
+Title: Scan panels/paths name the brand; the run carries the --reasoning-effort parameter, the sub-agent turn limits and the approval folder
+Why: The start, live-status and final-report panels were titled STRIX; the Output line and sandbox-image error printed hard-coded strix_runs/ and ~/.strix paths. Also: carries --reasoning-effort into the non-interactive run's scan_config (strix/jitera/reasoning.py), and passes STRIX_SUBAGENT_TURN_LIMITS to run_strix_scan, which takes per-skill limits upstream's CLI never set (strix/jitera/turn_limits.py). Also passes approval_event_sink, so a headless run's risky actions can be approved through STRIX_ACTION_APPROVAL_DIR (strix/jitera/approval_files.py); upstream only asks in the TUI and viewer.
 Upstream-PR: none
 
 diff --git a/strix/interface/cli.py b/strix/interface/cli.py
-index e5ab775bc003993405b73f32e961a8d0562949f2..8b1f6bbfce28b282d0dce0b95e369691531c6380 100644
+index e5ab775bc003993405b73f32e961a8d0562949f2..f469e156ad6c45908b5b835a5e658a0eb8abbb40 100644
 --- a/strix/interface/cli.py
 +++ b/strix/interface/cli.py
-@@ -30,11 +30,17 @@ from .utils import (
+@@ -30,11 +30,18 @@ from .utils import (
  logger = logging.getLogger(__name__)
  
  
 +from strix.core.paths import RUNS_DIR_NAME  # noqa: E402  (Jitera fork)
 +from strix.jitera import brand  # noqa: E402  (Jitera fork)
++from strix.jitera.approval_files import approval_file_sink  # noqa: E402  (Jitera fork)
 +from strix.jitera.turn_limits import subagent_turn_limits  # noqa: E402  (Jitera fork)
 +
 +
@@ -25,7 +26,7 @@ index e5ab775bc003993405b73f32e961a8d0562949f2..8b1f6bbfce28b282d0dce0b95e369691
          )
      return image
  
-@@ -59,7 +65,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -59,7 +66,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
      results_text = Text()
      results_text.append("Output", style="dim")
      results_text.append("  ")
@@ -34,7 +35,7 @@ index e5ab775bc003993405b73f32e961a8d0562949f2..8b1f6bbfce28b282d0dce0b95e369691
  
      note_text = Text()
      note_text.append("\n\n", style="dim")
-@@ -74,7 +80,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -74,7 +81,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
              results_text,
              note_text,
          ),
@@ -43,7 +44,7 @@ index e5ab775bc003993405b73f32e961a8d0562949f2..8b1f6bbfce28b282d0dce0b95e369691
          title_align="left",
          border_style="#22c55e",
          padding=(1, 2),
-@@ -100,6 +106,8 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -100,6 +107,8 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
          "skills": list(getattr(args, "skills", None) or []),
          "diff_base": getattr(args, "diff_base", None),
          "resume_instruction": getattr(args, "user_explicit_instruction", None) or "",
@@ -52,7 +53,7 @@ index e5ab775bc003993405b73f32e961a8d0562949f2..8b1f6bbfce28b282d0dce0b95e369691
      }
  
      report_state = ReportState(args.run_name)
-@@ -208,7 +216,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -208,7 +217,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
  
          return Panel(
              status_text,
@@ -61,15 +62,18 @@ index e5ab775bc003993405b73f32e961a8d0562949f2..8b1f6bbfce28b282d0dce0b95e369691
              title_align="left",
              border_style="#22c55e",
              padding=(1, 2),
-@@ -265,6 +273,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -265,6 +274,10 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
                      max_turns=getattr(args, "max_turns", DEFAULT_MAX_TURNS),
                      status_sink=_note_startup_phase,
                      coordinator=coordinator,
 +                    subagent_turn_limits=subagent_turn_limits(),  # Jitera fork
++                    approval_event_sink=approval_file_sink(  # Jitera fork
++                        coordinator, getattr(args, "local_sources", None)
++                    ),
                  )
              finally:
                  stop_updates.set()
-@@ -288,7 +297,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
+@@ -288,7 +301,7 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
                  "\n\n",
                  report_state.final_scan_result,
              ),

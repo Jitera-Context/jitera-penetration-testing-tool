@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/docs/plans/README.md b/docs/plans/README.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..b33aa3d398e7e1c5401f09ede5ccfd19e72fc9c8
+index 0000000000000000000000000000000000000000..8c95cc918064649ce79d492047ccf36b2d54c4d5
 --- /dev/null
 +++ b/docs/plans/README.md
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,70 @@
 +# Plans
 +
 +Where the project stands and what comes next. Update this file in the same PR
@@ -47,6 +47,7 @@ index 0000000000000000000000000000000000000000..b33aa3d398e7e1c5401f09ede5ccfd19
 +| 8 | **Make `fork/dev test` finish** | `tests/test_tool_call_ids_providers.py` hung on a live HTTPS call, on untouched upstream too. Since #19 (tests use LiteLLM's bundled price list) `fork/dev test` finishes locally (2,624 passed, 8 min) and CI's pytest passes in about 5 min. Not yet checked without network access | `fork/dev test` completes without network access (a per-test timeout, or the file skipped with a reason); the hang reported upstream | — |
 +| 9 | **Stop the viewer's PDF export from reaching the upstream vendor** | "Export report to PDF" builds an encrypted PDF locally, then emails it through `app.strix.ai` (`STRIX_APP_URL`). That breaks "no data to the upstream vendor" | The export is disabled, or replaced by a local download; the README lists PDF again only if it works locally | — |
 +| 10 | **Keep upstream tests out of the real home and working folder** | Every suite run leaves two fake runs (no target, status `running`) in `./strix_runs` and rewrites `~/.strix/cli-config.json` and `cli-identity.json` plus a wallet cache, in the developer's real home (seen on `main`; not yet checked at the checkpoint). Our own tests use a throwaway home | A full test run leaves the working folder and home unchanged; if upstream does it too, reported upstream | — |
++| 11 | **Approve risky actions from the Jitera Gateway** | A production test there approves each engine start, then nothing inside the run asks. The headless side is ready (`JITERA_PENTEST_ACTION_APPROVAL_DIR`) | The gateway shows a card for each risky action and sends the answer back ([design](../architecture/action-approvals.md)); shown on one authorized staging test | Required with approvals on: the check adds model calls and blocks actions |
 +
 +## Later
 +
