@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 from strix.core.paths import RUNS_DIR_NAME  # noqa: E402  (Jitera fork)
 from strix.jitera import brand  # noqa: E402  (Jitera fork)
+from strix.jitera.approval_files import approval_file_sink  # noqa: E402  (Jitera fork)
 from strix.jitera.turn_limits import subagent_turn_limits  # noqa: E402  (Jitera fork)
 
 
@@ -274,6 +275,9 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
                     status_sink=_note_startup_phase,
                     coordinator=coordinator,
                     subagent_turn_limits=subagent_turn_limits(),  # Jitera fork
+                    approval_event_sink=approval_file_sink(  # Jitera fork
+                        coordinator, getattr(args, "local_sources", None)
+                    ),
                 )
             finally:
                 stop_updates.set()

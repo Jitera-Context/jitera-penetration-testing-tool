@@ -9,6 +9,7 @@ Strix, and is developed under the eval. The why is in the [vision](../visions/RE
 | [Extending](extending.md) | Where new code goes, the hooks it plugs into, and the rules that keep sync cheap as we grow |
 | [Eval-driven development](eval-driven-development.md) | Why every feature must pass the eval, and how a change goes from idea to merge |
 | [Agent-led development](agent-led-development.md) | Agents own the day-to-day work and prove every change; people set direction and approve |
+| [Action approvals](action-approvals.md) | A person confirms risky actions on a production target: settings, the headless contract, and the proposed Jitera Gateway integration |
 
 A visual walkthrough with sequence diagrams is in
 [`fork/architecture.html`](../../fork/architecture.html) (open it in a browser).
