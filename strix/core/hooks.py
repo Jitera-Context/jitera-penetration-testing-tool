@@ -12,6 +12,7 @@ from agents.lifecycle import RunHooks
 
 from strix.core.agents import BudgetPolicy, coordinator_from_context
 from strix.jitera import compaction as jitera_compaction  # Jitera fork
+from strix.jitera import record_reminder as jitera_record_reminder  # Jitera fork
 from strix.report.state import get_global_report_state, record_tool_call
 
 
@@ -251,6 +252,7 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
             self._maybe_warn_turns(context, input_items)
             self._maybe_warn_soft_turn_limit(context, input_items)
             self._maybe_warn_budget(context, input_items)
+            jitera_record_reminder.before_call(context, input_items)  # Jitera fork
         except Exception:
             logger.exception("budget/turn warning injection failed")
 
@@ -407,6 +409,7 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
         tool: Tool,
         result: object,  # noqa: ARG002
     ) -> None:
+        jitera_record_reminder.after_tool(context, tool.name)  # Jitera fork
         call_id = getattr(context, "tool_call_id", None)
         start = self._tool_starts.pop(call_id, None) if isinstance(call_id, str) else None
         if start is None:
