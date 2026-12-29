@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 import pytest
 from agents import RunConfig, Runner
+from agents.exceptions import ModelBehaviorError
 from openai import (
     APIConnectionError,
     APIStatusError,
@@ -26,7 +27,13 @@ from openai import (
 from strix.core import execution
 from strix.core.agents import AgentCoordinator
 from strix.jitera import brand, resilience
-from strix.jitera.resilience import OUTAGE_PATIENCE_S, OutageRider, is_outage_error
+from strix.jitera.resilience import (
+    MAX_CUT_REPLIES,
+    OUTAGE_PATIENCE_S,
+    OutageRider,
+    is_cut_reply,
+    is_outage_error,
+)
 from strix.llm import request_log
 from strix.llm.request_log import LlmRequestEvent
 
@@ -51,6 +58,16 @@ def _invalid_key() -> AuthenticationError:
         response=httpx.Response(401, request=_request()),
         body={"error": "Invalid API key"},
     )
+
+
+def _dropped_stream() -> httpx.RemoteProtocolError:
+    return httpx.RemoteProtocolError(
+        "peer closed connection without sending complete message body (incomplete chunked read)"
+    )
+
+
+def _no_final_response() -> ModelBehaviorError:
+    return ModelBehaviorError("Model did not produce a final response!")
 
 
 def _succeed(agent_id: str) -> None:
@@ -212,6 +229,44 @@ def test_upstream_profile_is_untouched() -> None:
     assert resilience._on_request not in request_log._sinks
 
 
+# --- a reply that broke off --------------------------------------------------
+
+
+def test_a_dropped_stream_and_a_stream_with_no_final_event_are_cut_replies() -> None:
+    assert is_cut_reply(_dropped_stream())
+    assert is_cut_reply(httpx.ReadError("connection reset"))
+    assert is_cut_reply(_no_final_response())
+
+
+def test_other_model_misbehaviour_is_not_a_cut_reply() -> None:
+    assert not is_cut_reply(ModelBehaviorError("Tool search_files not found in agent hunter"))
+    assert not is_cut_reply(ValueError("boom"))
+    assert not is_cut_reply(_status(400))
+
+
+@pytest.mark.usefixtures("jitera")
+def test_a_cut_reply_is_replayed_with_growing_backoff() -> None:
+    rider = OutageRider("hunter-1")
+    delays = [rider.next_delay(_no_final_response()) for _ in range(6)]
+    assert delays == [5.0, 10.0, 20.0, 40.0, 60.0, 60.0]
+    assert rider.next_delay(_dropped_stream()) == 60.0
+
+
+@pytest.mark.usefixtures("jitera")
+def test_cut_replies_end_even_when_each_call_is_logged_as_a_success() -> None:
+    # A stream that closes with no final event is a 200 in the request log.
+    rider = OutageRider("hunter-1")
+    for _ in range(MAX_CUT_REPLIES):
+        _succeed("hunter-1")
+        assert rider.next_delay(_no_final_response()) is not None
+    _succeed("hunter-1")
+    assert rider.next_delay(_no_final_response()) is None
+
+
+def test_upstream_profile_does_not_replay_a_cut_reply() -> None:
+    assert OutageRider("root").next_delay(_no_final_response()) is None
+
+
 # --- wired through the agent run cycle -------------------------------------
 
 
@@ -315,3 +370,44 @@ async def test_upstream_run_cycle_still_fails_on_401(monkeypatch: pytest.MonkeyP
 def test_bad_request_is_not_an_outage() -> None:
     bad = BadRequestError("bad", response=httpx.Response(400, request=_request()), body=None)
     assert is_outage_error(bad) is False
+
+
+@pytest.mark.usefixtures("jitera")
+async def test_an_agent_survives_a_redeploy_that_drops_its_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    streams = [_FakeStream(exc=_dropped_stream()), _FakeStream()]
+
+    result, attempts = await _run_cycle(monkeypatch, streams)
+
+    assert result is streams[1]
+    assert attempts == 2
+
+
+@pytest.mark.usefixtures("jitera")
+async def test_an_agent_survives_streams_that_end_with_no_final_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    streams = [_FakeStream(exc=_no_final_response()) for _ in range(3)] + [_FakeStream()]
+
+    result, attempts = await _run_cycle(monkeypatch, streams)
+
+    assert result is streams[-1]
+    assert attempts == 4
+
+
+@pytest.mark.usefixtures("jitera")
+async def test_replies_that_never_stop_breaking_off_still_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    streams = [_FakeStream(exc=_no_final_response()) for _ in range(MAX_CUT_REPLIES + 5)]
+
+    with pytest.raises(ModelBehaviorError):
+        await _run_cycle(monkeypatch, streams)
+
+
+async def test_upstream_run_cycle_still_fails_on_a_cut_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ModelBehaviorError):
+        await _run_cycle(monkeypatch, [_FakeStream(exc=_no_final_response()), _FakeStream()])

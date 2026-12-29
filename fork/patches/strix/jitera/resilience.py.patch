@@ -4,10 +4,10 @@ Upstream-PR: none
 
 diff --git a/strix/jitera/resilience.py b/strix/jitera/resilience.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..7bc08f35352d8bffd09a8d7d54bb176e788559ed
+index 0000000000000000000000000000000000000000..98aa0892b458a23aac6d1f7e40320050ee632047
 --- /dev/null
 +++ b/strix/jitera/resilience.py
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,178 @@
 +"""Ride out a model-endpoint outage instead of failing the scan.
 +
 +Gateway eval run 45947209797 (2026-11-27): the staging model endpoint stalled.
@@ -32,6 +32,19 @@ index 0000000000000000000000000000000000000000..7bc08f35352d8bffd09a8d7d54bb176e
 +separate blip in a long scan gets the full patience. Request errors (400, 404,
 +422 ...) and deliberate refusals (402, 403) are left to upstream's handling.
 +The upstream profile is untouched.
++
++A reply that broke off is replayed too. Gateway security test 50d9080f
++(2026-12-29): eight of 57 agents ended on one cut reply, none of them replayed.
++Three were cut when the AI Controller was redeployed
++(``httpx.RemoteProtocolError: peer closed connection without sending complete
++message body``), and five when the provider answered 502/504 and their streams
++closed with no final event (``ModelBehaviorError: Model did not produce a
++final response!``). Neither is an OpenAI client error, so neither upstream's
++replay loop nor the outage rule above saw them, and each agent's part of the
++scan went untested. A stream that closes with no final event is logged as a
++successful call, which would restart the outage clock on every replay, so cut
++replies are counted instead: an agent replays its turn up to
++``MAX_CUT_REPLIES`` times in one run cycle, with the same capped backoff.
 +"""
 +
 +from __future__ import annotations
@@ -40,6 +53,8 @@ index 0000000000000000000000000000000000000000..7bc08f35352d8bffd09a8d7d54bb176e
 +import time
 +from typing import TYPE_CHECKING
 +
++import httpx
++from agents.exceptions import ModelBehaviorError
 +from openai import APIConnectionError, APITimeoutError
 +
 +from strix.jitera import brand
@@ -55,6 +70,12 @@ index 0000000000000000000000000000000000000000..7bc08f35352d8bffd09a8d7d54bb176e
 +_MAX_DELAY_S = 60.0
 +
 +_OUTAGE_STATUS = frozenset({408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529})
++
++# How many times in one run cycle an agent replays a turn whose reply broke off.
++# With the backoff below that is about seven minutes of waiting.
++MAX_CUT_REPLIES = 10
++# The agents SDK's message for a stream that ended with no final event.
++_NO_FINAL_RESPONSE = "did not produce a final response"
 +
 +_now = time.monotonic  # tests replace this to move the clock
 +
@@ -103,6 +124,13 @@ index 0000000000000000000000000000000000000000..7bc08f35352d8bffd09a8d7d54bb176e
 +        return _last_success.get(agent_id)
 +
 +
++def is_cut_reply(exc: BaseException) -> bool:
++    """Whether ``exc`` is a reply that broke off: a dropped stream, or one with no final event."""
++    if isinstance(exc, httpx.TransportError):
++        return True
++    return isinstance(exc, ModelBehaviorError) and _NO_FINAL_RESPONSE in str(exc).lower()
++
++
 +def is_outage_error(exc: BaseException) -> bool:
 +    """Whether ``exc`` looks like the endpoint failing, not like this request being wrong."""
 +    if isinstance(exc, APITimeoutError | APIConnectionError | TimeoutError | ConnectionError):
@@ -125,6 +153,7 @@ index 0000000000000000000000000000000000000000..7bc08f35352d8bffd09a8d7d54bb176e
 +        self._active = brand.current() is brand.JITERA
 +        self._started: float | None = None
 +        self._last_failure: float | None = None
++        self._cut_replies = 0
 +        if self._active:
 +            _ensure_installed()
 +
@@ -134,6 +163,13 @@ index 0000000000000000000000000000000000000000..7bc08f35352d8bffd09a8d7d54bb176e
 +
 +    def next_delay(self, exc: BaseException) -> float | None:
 +        """Seconds to wait before replaying the turn, or None to let the failure stand."""
++        if self._active and is_cut_reply(exc):
++            self._cut_replies += 1
++            if self._cut_replies > MAX_CUT_REPLIES:
++                return None
++            self.attempts += 1
++            cut_backoff: float = _BASE_DELAY_S * float(2 ** (self._cut_replies - 1))
++            return min(_MAX_DELAY_S, cut_backoff)
 +        if not self._active or not is_outage_error(exc):
 +            return None
 +        now = _now()
